@@ -107,6 +107,37 @@ namespace OniExtract2024.utils
             return result;
         }
 
+        // Writes the sprite exactly as authored: its full rect, transparent padding included,
+        // with nothing trimmed or tinted. For art whose canvas is part of its design, such as
+        // the build-menu category icons, where every icon shares one size.
+        public static void WriteSpriteUntrimmedToFile(Sprite sprite, string folder, string name)
+        {
+            var tex = GetSingleSpriteFromTexture(sprite);
+            if (tex == null)
+                throw new IOException("sprite " + sprite.name + " has no readable pixels");
+            int w = Mathf.RoundToInt(sprite.rect.width);
+            int h = Mathf.RoundToInt(sprite.rect.height);
+            byte[] bytes;
+            if (w == tex.width && h == tex.height)
+            {
+                bytes = tex.EncodeToPNG();
+            }
+            else
+            {
+                // A tight-packed atlas entry stores only its opaque part; put it back where it
+                // sits on the sprite's own canvas.
+                var full = new Texture2D(w, h, TextureFormat.RGBA32, false);
+                full.SetPixels(new Color[w * h]);
+                full.SetPixels(Mathf.RoundToInt(sprite.textureRectOffset.x),
+                    Mathf.RoundToInt(sprite.textureRectOffset.y), tex.width, tex.height, tex.GetPixels());
+                full.Apply();
+                bytes = full.EncodeToPNG();
+                Object.Destroy(full);
+            }
+            Directory.CreateDirectory(folder);
+            File.WriteAllBytes(Path.Combine(folder, name + ".png"), bytes);
+        }
+
         public static void WriteUISpriteToFile(Sprite sprite, string folder, string UIName, Color tint = default)
         {
             if (!Directory.Exists(folder))
