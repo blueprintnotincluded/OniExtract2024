@@ -853,6 +853,10 @@ public static class OniExportCheck
         { "UnderwaterVentDrill", "idle pose: the drill hangs above the bottom of its footprint" },
         { "WallToilet", "wall-mounted: the bowl stands out of the wall" },
         { "WaterCooler", SmallArt },
+        // Judged from the 2026-11-29 U60 run.
+        { "Trampoline", "the flagpoles and the round bed reach past its 2x4 footprint, as in game" },
+        { "NC_NaturalPlanter", "Natural Construction: the trellis stands above the planter, as in game" },
+        { "NC_NaturalPlanterWide", "Natural Construction: the trellis stands above the planter, as in game" },
         // Plants, judged from the 2026-11-07 runs: wild art is drawn as the game draws it.
         { "BlueGrass", BigArt },
         { "CritterTrapPlant", "idle_open pose: the open trap spreads wide and flat, as in game" },

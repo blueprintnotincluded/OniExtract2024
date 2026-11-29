@@ -568,8 +568,9 @@ public class ExportBuilding : BaseExport
     // the game's build-menu tab shows: PlanScreen hands KIconToggleMenu the IconNameMap name and
     // it draws Assets.GetSprite(name). Kept out of ui_image/, which the website reads as
     // building and element icons. The folder is cleared first, so it holds only this run's
-    // categories. Call after ExportBuildMenu. Throws if any icon is missing, so the run reports
-    // the gap rather than a clean export.
+    // categories. Call after ExportBuildMenu. One icon that cannot be read or written is logged
+    // and skipped, so the rest are still written; afterwards it throws if any icon is missing,
+    // so the run reports the gap rather than a clean export.
     public void ExportCategoryIcons()
     {
         string dir = Path.Combine(Util.RootFolder(), "export", "category_icons");
@@ -587,12 +588,22 @@ public class ExportBuilding : BaseExport
                 missing.Add(category.categoryName + " (" + name + ")");
                 continue;
             }
-            AnimTool.WriteSpriteUntrimmedToFile(sprite, dir, name);
+            try
+            {
+                AnimTool.WriteSpriteUntrimmedToFile(sprite, dir, name);
+            }
+            catch (Exception e)
+            {
+                // Sprite.textureRect throws for a tight-packed sprite, for one.
+                Debug.LogError("OniExtract: could not write category icon " + name + " for " + category.categoryName + ": " + e.Message);
+                missing.Add(category.categoryName + " (" + name + ": " + e.Message + ")");
+                continue;
+            }
             written++;
             Debug.Log("OniExtract: category icon " + name + " " + sprite.rect.width + "x" + sprite.rect.height);
         }
         Debug.Log("OniExtract: wrote " + written + " category icons");
         if (missing.Count > 0)
-            throw new IOException("category icon sprites not found: " + string.Join(", ", missing.ToArray()));
+            throw new IOException("category icons not written: " + string.Join(", ", missing.ToArray()));
     }
 }
