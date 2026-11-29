@@ -74,7 +74,7 @@ a crash in the export is not a crash in the loading screen.
 
 | # | Path | Trigger | Writes |
 |---|---|---|---|
-| 1 | Game data | Manual: load any colony, **Esc** → *Export Game Data* | 13 JSON files in `export/database/`, one PNG per building/item in `export/ui_image/` |
+| 1 | Game data | Manual: load any colony, **Esc** → *Export Game Data* | 13 JSON files in `export/database/`, one PNG per building/item in `export/ui_image/`, one per build-menu tab in `export/category_icons/` |
 | 2 | Building images | Manual: load any colony, **Esc** → *Export Building Images* | Re-renders buildings, terrain features (geysers, vents, volcanoes) and plants at 200 px/cell, **overwriting** path 1's low-res icons; writes `uiImageRect` and `export/building_image_report.json` |
 | 3 | Connection sprites | Manual: load any colony, **Esc** → *Export Connection Sprites* | `export/connection_sprites/{prefabId}/{0..15}.png` and `export/connection_sprite_cells.json` |
 

@@ -14,7 +14,8 @@ that used to be done by hand after every in-game run.
        - the export-contract invariants from CLAUDE.md (utilities[] present with known types,
          viewMode a game overlay name or null, uiImageRect never null, an icon for every
          building, 16 sprites per connectable, every rect matching its PNG's aspect, the
-         utilityIndicators set complete, no icon or rect left over from an earlier run);
+         utilityIndicators set complete, a category_icons/ PNG for each build-menu category and
+         no other, no icon or rect left over from an earlier run);
        - connection_sprite_cells.json: one entry per connectable, its canvas the PNGs' size, and
          the all-connected state (15.png) covering the declared cell. Overhang past the cell is
          listed, not failed;
@@ -41,7 +42,7 @@ that used to be done by hand after every in-game run.
        - every JSON file, value by value. Arrays of records are matched by their name/id, so
          a building is compared with the same building even if the list order moved. A change
          is reported as a path: building.json /bBuildingDefList[Door]/prioritizable: true -> false
-       - every PNG under ui_image, ui_image_facade and connection_sprites. Renders are not
+       - every PNG under ui_image, ui_image_facade, connection_sprites and category_icons. Renders are not
          byte-stable from one run to the next, so a PNG that differs in bytes is decoded and
          compared by size, by outline (which pixels are opaque) and by colour. Small
          differences count as the same image; see -OutlineTolerance / -ColourTolerance.
@@ -113,9 +114,9 @@ $GameLibs = Resolve-FullPath $GameLibs
 
 # What an export consists of. `images\` and building.pre-mod-merge.json, which older runs left
 # in the same folder, are not written by the current mod and are left out.
-$exportDirs = @('database', 'ui_image', 'ui_image_facade', 'connection_sprites')
+$exportDirs = @('database', 'ui_image', 'ui_image_facade', 'connection_sprites', 'category_icons')
 $exportFiles = @('ui_image_rects.json', 'pose_overrides.json', 'connection_sprite_cells.json', 'building_image_report.json')
-$imageDirs = @('ui_image', 'ui_image_facade', 'connection_sprites')
+$imageDirs = @('ui_image', 'ui_image_facade', 'connection_sprites', 'category_icons')
 
 if (-not (Test-Path (Join-Path $ExportDir 'database\building.json'))) {
     throw "No database\building.json under $ExportDir -- wrong -ExportDir, or Export Game Data has not been run."
@@ -1064,6 +1065,29 @@ public static class OniExportCheck
             if (!indicatorNames.Contains(n) || !File.Exists(Path.Combine(uiDir, n + ".png"))) missingIndicators.Add(n);
         r.Add("invariant", "utilityIndicators names the 8 indicator sprites and each has ui_image/<name>.png",
             indicators != null && missingIndicators.Count == 0, indicators == null ? "missing" : Sample(missingIndicators));
+
+        // Path 1 writes the sprite each build-menu tab shows, named by its categoryIcon, into
+        // category_icons/, clearing the folder first: one PNG per category, and nothing else.
+        var categories = root["buildMenuCategories"] as JArray;
+        var iconNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var missingCategoryIcons = new List<string>();
+        string categoryDir = Path.Combine(exportDir, "category_icons");
+        if (categories != null)
+            foreach (var c in categories)
+            {
+                string n = Str(c["categoryIcon"]);
+                if (n == null) { missingCategoryIcons.Add(Str(c["categoryName"]) + " (no categoryIcon)"); continue; }
+                iconNames.Add(n);
+                if (!File.Exists(Path.Combine(categoryDir, n + ".png"))) missingCategoryIcons.Add(n);
+            }
+        var extraCategoryIcons = new List<string>();
+        if (Directory.Exists(categoryDir))
+            foreach (string f in Directory.GetFiles(categoryDir, "*.png"))
+                if (!iconNames.Contains(Path.GetFileNameWithoutExtension(f))) extraCategoryIcons.Add(Path.GetFileName(f));
+        r.Add("invariant", "every buildMenuCategories[].categoryIcon has category_icons/<categoryIcon>.png",
+            categories != null && missingCategoryIcons.Count == 0, categories == null ? "missing" : Sample(missingCategoryIcons));
+        r.Add("invariant", "category_icons/ holds no PNG that no build-menu category names",
+            extraCategoryIcons.Count == 0, Sample(extraCategoryIcons));
 
         // Each run prunes ui_image/ and ui_image_rects.json to the prefabs loaded at the time,
         // so a PNG or a rect that no current prefab accounts for was left by an earlier run

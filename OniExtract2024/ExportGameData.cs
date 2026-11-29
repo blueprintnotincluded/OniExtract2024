@@ -164,6 +164,7 @@ namespace OniExtract2024
             export.ExportRocketModuleMenu();
             export.ExportPortIcons();
             export.ExportJsonFile();
+            export.ExportCategoryIcons();
         }
 
         private static void WriteUISprites()

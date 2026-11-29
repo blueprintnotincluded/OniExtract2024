@@ -11,7 +11,7 @@ Export path: `%USERPROFILE%\Documents\Klei\OxygenNotIncluded\export\database\`
 
 The export is written in place, and each tool prunes its output to the prefabs loaded when it
 ran: the game-data export removes every `ui_image/` PNG and every `ui_image_rects.json` entry
-that no loaded prefab accounts for, the building-image tool replaces `ui_image_rects.json`
+that no loaded prefab accounts for, rewrites `category_icons/` from scratch, the building-image tool replaces `ui_image_rects.json`
 and `building_image_report.json` with what it measured, and the connection-sprite tool clears
 `connection_sprites/` and `connection_sprite_cells.json` before it writes. A building from a mod that has since been disabled leaves nothing behind, so the
 output describes exactly the game that produced it.
@@ -410,6 +410,12 @@ All extras are omitted (never `null`) when they don't apply to the entry's kind.
 ```jsonc
 { "category": -2955855, "categoryName": "base", "categoryIcon": "icon_category_base" }
 ```
+
+The game-data export also writes the sprite each `categoryIcon` names, the one the game draws
+on that build-menu tab (`Assets.GetSprite(categoryIcon)`, as `PlanScreen` does), to
+`export/category_icons/<categoryIcon>.png`: the sprite's full rect at native size, alpha
+kept, padding not trimmed. One PNG per category and no others; the folder is cleared before
+each write. It is kept out of `ui_image/`, which holds building and element icons only.
 
 ### buildingAndSubcategoryDataPairs entry
 

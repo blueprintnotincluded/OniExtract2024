@@ -563,4 +563,36 @@ public class ExportBuilding : BaseExport
             this.buildingAndSubcategoryDataPairs[categoryName] = planOrder.buildingAndSubcategoryData;
         }
     }
+
+    // Writes export/category_icons/<categoryIcon>.png for each build-menu category, the sprite
+    // the game's build-menu tab shows: PlanScreen hands KIconToggleMenu the IconNameMap name and
+    // it draws Assets.GetSprite(name). Kept out of ui_image/, which the website reads as
+    // building and element icons. The folder is cleared first, so it holds only this run's
+    // categories. Call after ExportBuildMenu. Throws if any icon is missing, so the run reports
+    // the gap rather than a clean export.
+    public void ExportCategoryIcons()
+    {
+        string dir = Path.Combine(Util.RootFolder(), "export", "category_icons");
+        if (Directory.Exists(dir))
+            foreach (string stale in Directory.GetFiles(dir, "*.png"))
+                File.Delete(stale);
+        var missing = new List<string>();
+        int written = 0;
+        foreach (BuildMenuCategory category in this.buildMenuCategories)
+        {
+            string name = category.categoryIcon;
+            Sprite sprite = string.IsNullOrEmpty(name) ? null : Assets.GetSprite(name);
+            if (sprite == null || sprite == Assets.GetSprite("unknown"))
+            {
+                missing.Add(category.categoryName + " (" + name + ")");
+                continue;
+            }
+            AnimTool.WriteSpriteUntrimmedToFile(sprite, dir, name);
+            written++;
+            Debug.Log("OniExtract: category icon " + name + " " + sprite.rect.width + "x" + sprite.rect.height);
+        }
+        Debug.Log("OniExtract: wrote " + written + " category icons");
+        if (missing.Count > 0)
+            throw new IOException("category icon sprites not found: " + string.Join(", ", missing.ToArray()));
+    }
 }
