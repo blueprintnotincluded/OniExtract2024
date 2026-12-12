@@ -1,8 +1,10 @@
 # OniExtract2024 — Export Schema Reference
 
-Field-level reference for the 13 JSON files written by the game-data export, plus the
-sidecars at the export root: `ui_image_rects.json` and `building_image_report.json` from the
-building-image tool, `connection_sprite_cells.json` from the connection-sprite tool. For the
+Field-level reference for the 15 JSON files written by the game-data export (16 with the
+Shape Projector mod, whose `shape_projector.json` also brings `shape_projector/`), plus the
+sidecars at the export root: `ui_image_rects.json`, `building_image_report.json`,
+`facade_image_rects.json` and `facade_image_report.json` from the building-image tool,
+`connection_sprite_cells.json` from the connection-sprite tool. For the
 overall output layout and the connection-sprite tool, see [README.md](../README.md).
 
 Documented against game version **U59-737790-SCA**, 4 active DLCs (includes `EXPANSION1_ID` —
@@ -11,8 +13,12 @@ Export path: `%USERPROFILE%\Documents\Klei\OxygenNotIncluded\export\database\`
 
 The export is written in place, and each tool prunes its output to the prefabs loaded when it
 ran: the game-data export removes every `ui_image/` PNG and every `ui_image_rects.json` entry
-that no loaded prefab accounts for, rewrites `category_icons/` from scratch, the building-image tool replaces `ui_image_rects.json`
-and `building_image_report.json` with what it measured, and the connection-sprite tool clears
+that no loaded prefab accounts for, and every `facade_image/` PNG and `facade_image_rects.json`
+entry no loaded skin or artwork accounts for, rewrites `category_icons/` from scratch, writes
+`shape_projector.json` and `shape_projector/` only when that mod is loaded and deletes them
+otherwise, the building-image tool replaces `ui_image_rects.json`, `building_image_report.json`,
+`facade_image/`, `facade_image_rects.json` and `facade_image_report.json` with what it measured,
+and the connection-sprite tool clears
 `connection_sprites/` and `connection_sprite_cells.json` before it writes. A building from a mod that has since been disabled leaves nothing behind, so the
 output describes exactly the game that produced it.
 
@@ -24,6 +30,45 @@ Every file shares these root-level metadata fields:
 | `dlcs` | string[] | `["EXPANSION1_ID", ...]` |
 | `ExportFileName` | string | matches filename stem |
 | `DatabaseDirName` | string | `"database"` |
+
+---
+
+## artable_stages.json
+
+Every artwork (`Db.GetArtableStages()`): the values a blueprint stores under the BlueprintsV2 key
+`Artable`, Value `{ CurrentStage }`. `CurrentStage` is a stage `id`, or `"Default"` for a
+sculpture or canvas not yet worked, which has no entry here. Mod artworks (Klei Paintings, for
+one) register through the same call and come out the same way. Sorted by `id`.
+
+```jsonc
+{
+  "stages": [
+    {
+      "id": "Canvas_Bad",                 // Artable.CurrentStage
+      "prefabId": "Canvas",               // the sculpture or canvas building
+      "name": "Doodle Dee Duplicant",
+      "description": "...",
+      "quality": "Bad",                   // Bad | Okay | Great; null while awaiting art
+      "status": "LookingUgly",            // ArtableStatusType it was registered with
+      "decor": 5,                         // decor the finished artwork gives
+      "cheerOnComplete": false,
+      "rarity": "Universal",              // PermitRarity
+      "requiredDlcIds": ["..."],          // omitted when none
+      "animFile": "painting_art_a_kanim",
+      "anim": "art_a",
+      "symbolName": "canvas",             // omitted when the stage names none
+      "sprite": "ui_image_facade/ArtableStages/Canvas_Bad.png", // null when no icon was written
+      "image": "facade_image/Canvas_Bad.png",                   // omitted until path 2 has run
+      "imageRect": { "x": 0, "y": 0, "w": 2, "h": 2 }           // with image; uiImageRect convention
+    }
+  ]
+}
+```
+
+`sprite` is relative to the export folder: the icon the game-data export writes to
+`ui_image_facade/` (`PermitResource.GetPermitPresentationInfo().sprite`, the artwork's own
+kanim). Its file name follows the `SaveUIFileName` option, so `sprite` is the way to find it.
+`image` and `imageRect` are the artwork's hi-res render: see [facade_image_rects.json](#facade_image_rectsjson).
 
 ---
 
@@ -173,6 +218,10 @@ All buildable structures, the build menu hierarchy, and room/skill mappings.
   "conduitConsumer": null,
   "conduitDispenser": null,
   "plantablePlot": null,
+  "receptacle": {               // OutReceptacle — farm tiles, planters, pots, incubators, pedestals; OMITTED when absent. See "Receptacles" below
+    "type": "PlantablePlot", "depositTags": ["CropSeed", "WaterSeed"], "direction": "Top", "rotatable": true,
+    "acceptedEntities": ["BasicSingleHarvestPlantSeed", "..."]
+  },
   "elementConverters": [],
   "elementConsumers": [],
   "passiveElementConsumers": [],
@@ -411,6 +460,41 @@ slider); `SpaceHeater` carries `SpaceHeater` with a slider and no `ITurboModeCon
 a 0–100 range with label keys; `Generator` and `ManualGenerator` carry `EnergyGenerator`,
 `MethaneGenerator` does not; `Door` carries `Door` and `AccessControl`; with the Shape Projector
 mod, `SP_PlanShapeProjector` carries `ShapeProjector_ShapeProjectorLogic`.
+**Receptacles**: `receptacle` describes a building's `SingleEntityReceptacle`, the slot a
+blueprint fills through `SingleEntityReceptacle.requestedEntityTag`: farm tiles, planter boxes,
+hydroponic tiles, flower pots, the incubator, pedestals and shelves, and modded planters such as
+Natural Construction's. All read from the `BuildingComplete` prefab.
+
+- `type`: the receptacle class (`PlantablePlot`, `EggIncubator`, `OrnamentReceptacle`, ...).
+- `depositTags`: `possibleDepositObjectTags`; an entity needs one to be offered at all.
+- `direction`: the `ReceptacleDirection` on an unrotated building. `rotatable`: true when the
+  building can be rotated or flipped, and then the game skips the direction test, because a farm
+  tile's direction turns with it. The test (`SingleEntityReceptacle.IsValidEntity`) accepts an
+  entity when the receptacle's direction is `Any`, or it is rotatable, or the entity has no
+  direction (eggs), or the entity's `direction` (a seed's `plantableSeed.direction`) matches.
+- `requiredTag`: a tag every accepted entity must carry, added by the receptacle only when it
+  spawns, so copied rather than read (`OrnamentReceptacle`: `PedestalDisplayable`, direction
+  `Any`; `ReceptacleRules` in Core).
+- `plantedWild` (Natural Construction, omitted when false): a plant planted here is set free as a
+  wild plant and the planter turns back into natural tile (`MakePlantedPlantWild`).
+- `acceptedEntities`: every prefab id the receptacle's side screen offers, sorted. It is worked
+  out the way `ReceptacleSideScreen` builds its list: each prefab with a deposit tag that
+  implements `IHasSortOrder`, belongs to an installed DLC (not only the save's: Seakomb is listed
+  for a colony without Prehistoric Planet), carries `requiredTag`, passes the direction
+  test above, and passes every extra filter the building's config added (farm tiles refuse large
+  and backwall seeds, the wide farm tile takes only large seeds). Those filters are code, and
+  they are run as they are rather than described. Entities the save has not discovered are
+  included: the side screen hides those per save.
+
+Spot checks (Test-Export, "receptacles"): `FarmTile` takes crop and water seeds, is rotatable,
+and accepts the Mealwood, Waterweed and Pincha Pepper seeds (`BasicSingleHarvestPlantSeed`,
+`KelpPlantSeed`, `SpiceVineSeed`) but not the Plankton Coral or Dew Palm seeds; `PlanterBox`
+accepts the Mealwood seed but not Waterweed (a water seed) or Pincha Pepper (it hangs);
+`WideFarmTile` accepts `DewPalmSeed` only among those; `LargeBackwallFarm` accepts
+`PlanktonCoralSeed` and `UrchinPlantSeed`; `EggIncubator` accepts `HatchEgg`; `ItemPedestal` is an
+`OrnamentReceptacle` with direction `Any` and `requiredTag` `PedestalDisplayable`; the three
+`NC_NaturalPlanter*` buildings have `plantedWild`; every seed in `items.json` has a
+`plantableSeed.plantId` that is an `entities.json` plant; `SpiceVineSeed` is planted `Bottom`.
 
 **Replacement fields**: the `BuildingDef` data behind the game queuing a *replacement* when a
 building is placed on an occupied cell. They are copied as they are; the matching is the
@@ -584,6 +668,46 @@ Keyed by category name (`"base"`, `"power"`, etc.). Value is an array of `{Key, 
   ...
 ]
 ```
+
+---
+
+## building_facades.json
+
+Every building skin (`Db.GetBuildingFacades()`): the values a blueprint stores under the
+BlueprintsV2 key `BuildingFacade`, Value `{ CurrentFacade }`. `CurrentFacade` is a facade `id`,
+or `"DEFAULT_FACADE"` for the building's own look, which has no entry here. Mod skins (Rocketry
+Expanded's module skins, Aki's decor packs) register through the same call and come out the same
+way. Sorted by `id`.
+
+```jsonc
+{
+  "facades": [
+    {
+      "id": "Bed_canopy",                 // BuildingFacade.CurrentFacade
+      "prefabId": "Bed",                  // the building it skins
+      "name": "Camping Cot",
+      "description": "...",
+      "rarity": "...",                    // PermitRarity: Universal, Loyalty, Common, Decent, Nifty, Splendid, ...
+      "requiredDlcIds": ["..."],          // omitted when none; forbiddenDlcIds likewise
+      "animFile": "bed_canopy_kanim",     // the kanim the skin swaps in for the building's own
+      "interactAnims": { "...": "..." },  // workable kanims it swaps too; omitted when none
+      "data": { "...": "..." },           // BuildingFacadeResource.Data; omitted when none
+      "sprite": "ui_image_facade/BuildingFacades/Bed_canopy.png", // null when no icon was written
+      "image": "facade_image/Bed_canopy.png",                     // omitted until path 2 has run
+      "imageRect": { "x": -0.1, "y": 0, "w": 2.2, "h": 2.05 }     // with image; uiImageRect convention
+    }
+  ]
+}
+```
+
+`sprite` is the icon in `ui_image_facade/`, the folder the game-data export has always written
+and the website has not read until now. These are the game's inventory icons, not renders at the
+200 px/cell scale of `ui_image/`. `image` and `imageRect` are the hi-res render at that scale: see
+[facade_image_rects.json](#facade_image_rectsjson).
+
+Spot checks (Test-Export, "facades"): every entry of both files is for a building in
+`building.json` and has its icon on disk; `Bed_canopy` skins `Bed`; `Canvas_Bad` is a `Bad`
+`Canvas` artwork worth 5 decor, anim `art_a`; `CanvasTall_Good10` is `Great`.
 
 ---
 
@@ -895,7 +1019,21 @@ Pickupable items: eggs, plant seeds, and equipment suits.
 
 ### seeds entry
 
-Same shape as eggs but without `incubatorMonitorDef`; `kBoxCollider2D` may be null.
+Same shape as eggs but without `incubatorMonitorDef`; `kBoxCollider2D` may be null. Also:
+
+```jsonc
+"plantableSeed": {                 // PlantableSeed; omitted on a seed without one
+  "plantId": "SpiceVine",          // the plant it grows into: an entities.json prefab id
+  "previewId": "SpiceVine_preview",
+  "direction": "Bottom",           // ReceptacleDirection: Top (grows up), Bottom (hangs), Side
+  "replantGroundTag": null,        // omitted unless self-planting needs that element under it
+  "requireBackWallPlantable": false
+}
+```
+
+A blueprint's `SingleEntityReceptacle.requestedEntityTag` is a seed (or egg, or pedestal item)
+prefab id; `plantId` turns a seed into the plant to draw. Before this field the seed's
+`PlantableSeed` was dropped from the JSON altogether.
 
 ### equipments entry
 
@@ -1099,6 +1237,100 @@ Fabricator recipes.
 
 ---
 
+## shape_projector.json
+
+Written only when the **Shape Projector** mod (Sgt_Imalas, assembly `ShapeProjector`) is loaded.
+The game-data export deletes it, and the `export/shape_projector/` folder, when the mod is not
+loaded. Everything is read from the loaded mod by reflection (this repo takes no reference to
+it), except `newShape` and the minimums, which sit in method bodies and are copied from the
+mod's source (`ShapeProjectorLogic.AddNewShape`, `ProjectionShapeUIEntry`; checked 2026-12-11).
+
+The mod adds one building, `SP_PlanShapeProjector` (1×1, exported in `building.json` like any
+mod building). A blueprint stores its settings under the BlueprintsV2 key
+`ShapeProjector_ShapeProjectorLogic`, Value
+`{ "HighlightColor": "RRGGBBAA", "ActiveShapes": "<JSON string>" }`. `ActiveShapes` is a JSON
+array, itself serialized to a string, of
+`{ shapeId, originId, width, height, rotationState, isActive, linkedDimensions, isThicc }`.
+
+```jsonc
+{
+  "prefabId": "SP_PlanShapeProjector",
+  "modVersion": "1.0.0",                  // the mod's mod_info.yaml version, else its assembly version
+  "defaultHighlightColor": "FFFFFFFF",    // RRGGBBAA, as the blueprint stores HighlightColor (white)
+  "tintableSymbols": ["tintable_bloom", "tintable_fx", "tintable_off"],  // tinted with HighlightColor
+  "newShape": {                           // what the side screen's "add another shape" creates
+    "shapeId": "shapeproject_circle", "originId": "shape_origin_center",
+    "width": 7, "height": 7, "rotationState": 0,
+    "isActive": true, "isThicc": false, "linkedDimensions": true
+  },
+  "minWidth": 1, "minHeight": 1,          // the side screen turns anything lower into 1; no maximum
+  "shapes": [                             // in the order the side screen's picker shows them
+    { "id": "shapeproject_circle", "sprite": "shapeproject_circle.png", "rotationMatters": false }
+  ],
+  "origins": [                            // in the picker's order (ModAssets.OriginIconSort), centre first
+    { "id": "shape_origin_center", "sprite": "shape_origin_center.png" }
+  ],
+  "fixturesFile": "cell_fixtures.json",
+  "fixtureCount": 3680,
+  "fixtureFailures": 0
+}
+```
+
+- **`sprite`** is a file name in `export/shape_projector/`: the icon the side screen shows,
+  written untrimmed at its authored size. Null when the sprite could not be written.
+- **Names.** The mod has no display names for its shapes or origins: the side screen shows
+  only the icons. Its Steam page calls the shapes Circle, Diamond, Hexagon, Octagon, Square and
+  Triangle.
+- **`rotationMatters`** is measured, not copied: true when some origin, size and thickness in
+  the fixture matrix gives different cells at two rotation states. Expected true for the two
+  hexagons and two triangles, false for the rest. Omitted when there are no fixtures.
+  `rotationState` counts quarter turns, 0–3.
+- **Linked dimensions.** With `linkedDimensions` on, the side screen sets `height` from `width`
+  with the mod's `GetLinkedHeight`: width × √3/2 or × 2/√3 for the hexagons and the equilateral
+  triangle depending on rotation, otherwise the width. It rounds with Unity's
+  `Mathf.RoundToInt`, which rounds halves to even. `CalculateShape` itself never reads the flag.
+- **The render.** Path 2 spawns the projector for real, so its own `OnSpawn` hides the
+  `joint_left/right/top/bottom` arms (with their `_fg` and `_place` variants) and tints
+  `tintableSymbols` white. Test-Export checks that its `building_image_report.json` entry says
+  `spawned`. An art-only render would show the arms.
+
+### shape_projector/cell_fixtures.json
+
+The mod's own cell calculation (`ModAssets.CalculateShape`), called by reflection for a fixed
+matrix, so that the website's port of it can be proved against the real mod. Each case is the
+`ActiveShapes` entry it was computed for, with `cells`, the marked cells as `[dx, dy]` offsets
+from the projector's own cell (y up, as the game's grid, sorted by dx then dy). The projector
+cell is the middle of a world at least 64×64 cells (the active one, or else the first that is,
+since a rocket interior is smaller), so no case reaches an edge. With no such world the file is
+not written, rather than written with clipped cases.
+
+- every shape × every origin × sizes 1×1, 2×3, 5×5, 7×7, 8×5, 12×12 × `rotationState` 0–3 ×
+  `isThicc` false/true, `linkedDimensions` false: 3456 cases;
+- then each shape × widths 1, 2, 5, 7, 8, 12, 25 × `rotationState` 0–3, centred, thin, with
+  `linkedDimensions` true and `height` from the mod's `GetLinkedHeight`: 224 cases.
+
+```jsonc
+{
+  "prefabId": "SP_PlanShapeProjector",
+  "modVersion": "1.0.0",
+  "cells": "[dx, dy] from the projector's cell, y up, sorted by dx then dy",
+  "failures": 0,                          // calls that threw; each was logged and left out
+  "count": 3680,
+  "cases": [
+    {"shapeId":"shapeproject_circle","originId":"shape_origin_center","width":1,"height":1,"rotationState":0,"isThicc":false,"linkedDimensions":false,"cells":[[0,0]]},
+    ...
+  ]
+}
+```
+
+One case per line, so two exports diff by case. A failed call is logged
+(`OniExtract: Shape Projector: cell fixture ... failed`) and left out; `failures` counts them.
+Spot checks (Test-Export, worked out by hand from the mod's source): circle 1×1 centre is
+`[[0,0]]`; rect 2×3 bottom-left is all six cells; circle 5×5 centre is 12 cells, 16 with thick
+lines; rect 7×7 top-right is 24 cells; rect 12×12 is 44 whatever its rotation and thickness.
+
+---
+
 ## tags.json
 
 Tag and hash lookup tables.
@@ -1284,7 +1516,7 @@ clipping and containment without decoding images.
 | Field | Meaning |
 |---|---|
 | `anim`, `frame`, `frameCount` | The root controller's anim, the 0-based frame rendered, and its frame count. `anim` is omitted when the controller had none. |
-| `pose` | `auto` (chosen by `ActivePose.Choose` for a building, by the plant's own grown anim or `PlantPose.Choose` for a plant), `override` (from `pose_overrides.json` or `BuildingPoseOverrides`), or `default` (no anim scored, so the one it spawned with). |
+| `pose` | `auto` (chosen by `ActivePose.Choose` for a building, by the plant's own grown anim or `PlantPose.Choose` for a plant), `override` (from `pose_overrides.json` or `BuildingPoseOverrides`), or `default` (no anim scored, so the one it spawned with). In `facade_image_report.json`, also `given`: an artwork, posed in its own anim. |
 | `render` | `spawned` (a real instance) or `artOnly` (its kanim on an effect entity; buildings that cannot be spawned safely). Every plant is `spawned`; a tree's branch stand-ins are drawn into the trunk's image and have no entry of their own. |
 | `canvasPx` | The canvas the opaque crop was taken from, in pixels at 200 px/cell. |
 | `animBBoxCells` | The box the drawn controllers' anims cover, over every frame, in `uiImageRect`'s space: cells, footprint-relative, bottom-left origin, `+y` up. Measured from the frames' geometry (each drawn element's symbol box through its transform) for the root controller and its children (meters, foreground layers, arms), falling back to the game's authored half-extent (`KAnim.Anim.unScaledSize`, symmetric about the anim origin) for a controller where no element resolves. Art past it comes from something the box cannot see, such as the surroundings. Omitted when nothing gives a usable box. |
@@ -1294,6 +1526,43 @@ clipping and containment without decoding images.
 
 Replaced on every full run of the tool; the pose inspector's single-building touch-up merges
 its one entry.
+
+---
+
+## facade_image_rects.json
+
+At the export root, written by the in-game building-image tool (path 2) together with one PNG
+per skin and artwork in `export/facade_image/{id}.png`, `id` being the entry's `id` in
+`building_facades.json` or `artable_stages.json` (permit ids are unique across both). Each render
+is the building drawn wearing that skin, or showing that artwork, on the same canvas rules and at
+the same 200 px/cell as its default image in `ui_image/`, so the website can draw a skinned
+building at the same scale. Shape and meaning as `ui_image_rects.json`: `id -> {x, y, w, h}`,
+cells, relative to the building's footprint.
+
+How each is made:
+
+- A building the sweep spawns is spawned again, and the skin applied as the game applies it
+  (`BuildingFacade.ApplyBuildingFacade`) or the artwork set (`Artable.SetStage`). A building the
+  sweep draws art-only is drawn art-only with the skin's or artwork's kanim.
+- An artwork is posed in its own `anim`. A skin is posed as its building is (`pose_overrides.json`,
+  then `ActivePose`), since a skin's kanim carries the building's anim names.
+
+The game-data export (path 1) copies each rect into `building_facades.json` /
+`artable_stages.json` as `imageRect`, with `image` beside it, only when the PNG is there too, and
+prunes the rects and PNGs of skins and artworks no longer loaded. A skin or artwork that could
+not be rendered has neither field: fall back to `sprite`. Path 2 also patches both files directly,
+as it patches `uiImageRect` into `building.json`, so no second path-1 run is needed. Path 2
+deletes `facade_image_rects.json` before it replaces any PNG, so a sweep that stops part-way
+leaves renders with no rects (linked from nothing) rather than new renders with old rects.
+`sprite` is likewise set only when this run's permit has a real icon, not merely when an old
+file is on disk.
+
+`facade_image_report.json`, beside it, is `building_image_report.json` for these renders, keyed
+the same way; `pose` is `given` for an artwork. Diagnostic: the website does not read it.
+
+Spot checks (Test-Export, "facades"): every rect has its PNG at the same aspect and every PNG
+its rect; no render is clipped; `image` and `imageRect` come together and match the sidecar;
+`Bed_canopy` and `Canvas_Bad` have renders.
 
 ---
 
@@ -1328,4 +1597,5 @@ To resolve a PNG for any prefab:
 ui_image/{uiSpriteInfos[prefabTagName].name}.png
 ```
 
-Facade sprites are under `export/ui_image_facade/{facadeSetId}/`.
+Facade sprites are under `export/ui_image_facade/{facadeSetId}/`; `building_facades.json` and
+`artable_stages.json` give each skin's and artwork's file as `sprite`.

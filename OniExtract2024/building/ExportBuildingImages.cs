@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
@@ -76,6 +77,16 @@ namespace OniExtract2024.building
         private static readonly Dictionary<string, BuildingImageReportEntry> Report =
             new Dictionary<string, BuildingImageReportEntry>();
 
+        // The same two for the skin and artwork renders in facade_image/, keyed by permit id;
+        // they become facade_image_rects.json and facade_image_report.json.
+        private static readonly Dictionary<string, UiImageRect> FacadeRects =
+            new Dictionary<string, UiImageRect>();
+        private static readonly Dictionary<string, BuildingImageReportEntry> FacadeReport =
+            new Dictionary<string, BuildingImageReportEntry>();
+        private static int facadesRendered, stagesRendered, permitsSkipped;
+        // False when the skin and artwork pass kept the previous renders (see RenderPermits).
+        private static bool permitsRan;
+
         public static void Start()
         {
             if (InGameExport.TryBegin(ExportName))
@@ -90,6 +101,8 @@ namespace OniExtract2024.building
             {
                 Rects.Clear();
                 Report.Clear();
+                FacadeRects.Clear();
+                FacadeReport.Clear();
                 Debug.Log("OniExtract: building-image export started -> " + OutputDir);
 
                 // Rocket modules need a CraftModuleInterface ancestor to find on spawn.
@@ -274,6 +287,12 @@ namespace OniExtract2024.building
                         notRendered.Add(prefabName);
                 }
 
+                // Skins and artworks: each building again, wearing each of its facades and
+                // showing each of its artworks, on the same canvas rules.
+                var permits = RenderPermits(spawnPos, notRendered);
+                while (permits.MoveNext())
+                    yield return permits.Current;
+
                 Debug.Log("OniExtract: building-image export complete -> " + exported + " exported ("
                     + artOnly + " of them art-only), " + skipped + " skipped.");
                 Debug.Log("OniExtract: terrain-feature export complete -> " + terrainExported + " exported, " + terrainSkipped + " skipped.");
@@ -295,17 +314,27 @@ namespace OniExtract2024.building
                     if (kv.Value.canvasGrownEdges != null) grown++;
                 }
                 bool reportWritten = BuildingImageReport.ReplaceAll(Report);
+                bool facadesWritten = !permitsRan || (FacadeImageRectStore.ReplaceAll(FacadeRects)
+                    & BuildingImageReport.ReplaceAll(FacadeReport, BuildingImageReport.FacadePersistPath));
+                if (permitsRan)
+                    PatchFacadeJson(FacadeRects);
+                Debug.Log("OniExtract: skin and artwork renders -> " + FacadeImageRectStore.ImageDir + " ("
+                    + facadesRendered + " skins, " + stagesRendered + " artworks, " + permitsSkipped + " skipped)");
+                foreach (var kv in FacadeReport)
+                    if (kv.Value.clipped) clipped.Add(kv.Key);
                 Debug.Log("OniExtract: building image report -> " + BuildingImageReport.PersistPath + " ("
                     + Report.Count + " entries, " + grown + " re-rendered on a wider canvas, " + clipped.Count + " clipped)");
                 if (clipped.Count > 0)
                     Debug.LogWarning("OniExtract: clipped at the canvas edge: " + string.Join(", ", clipped));
 
                 summary = "Building images exported: " + exported + " buildings, "
-                    + terrainExported + " terrain features and " + plantExported + " plants rendered"
+                    + terrainExported + " terrain features, " + plantExported + " plants, "
+                    + facadesRendered + " skins and " + stagesRendered + " artworks rendered"
                     + (notRendered.Count > 0 ? ", " + notRendered.Count + " spawned but not rendered" : "")
                     + (clipped.Count > 0 ? ", " + clipped.Count + " clipped" : "")
                     + ".\n" + OutputDir
                     + (reportWritten ? "" : "\nbuilding_image_report.json could not be written. See Player.log.")
+                    + (facadesWritten ? "" : "\nfacade_image_rects.json or facade_image_report.json could not be written. See Player.log.")
                     + (spawnClear ? "" : "\nNo clear spot was found to render in, so some images may show their surroundings. See Player.log.");
             }
             finally
@@ -457,11 +486,12 @@ namespace OniExtract2024.building
         // What it cannot reproduce is anything the building adds at spawn: meters, child
         // controllers, symbols shown or hidden by OnSpawn. The controller settings below are
         // the ones BuildingLoader puts on BuildingComplete, so the authored art matches.
-        internal static GameObject CreateArtOnly(BuildingDef def, Vector3 pos)
+        // animFiles replaces the building's own kanim (a skin's or an artwork's).
+        internal static GameObject CreateArtOnly(BuildingDef def, Vector3 pos, KAnimFile[] animFiles = null)
         {
             var source = def.BuildingComplete.GetComponentInChildren<KBatchedAnimController>(true);
             if (source == null) return null;
-            GameObject go = CreateArtStandIn(source, pos, def.SceneLayer, def.PrefabID, def.Tag, def.AnimFiles);
+            GameObject go = CreateArtStandIn(source, pos, def.SceneLayer, def.PrefabID, def.Tag, animFiles ?? def.AnimFiles);
             if (go == null) return null;
             var kbac = go.GetComponent<KBatchedAnimController>();
 
@@ -477,6 +507,126 @@ namespace OniExtract2024.building
             if (offset != Vector3.zero)
                 kbac.Offset = offset;
             return go;
+        }
+
+        // Renders every building skin (Db.GetBuildingFacades) and artwork (Db.GetArtableStages)
+        // to facade_image/{permit id}.png, measuring each into FacadeRects/FacadeReport. A
+        // building that spawns for the sweep spawns again here and has the skin applied the way
+        // the game does (BuildingFacade.ApplyBuildingFacade) or the artwork set (Artable.SetStage);
+        // one rendered art-only gets the skin's or artwork's kanim instead. An artwork is posed in
+        // its own anim; a skin is posed as its building is (pose_overrides.json, then
+        // ActivePose), since a skin's kanim carries the building's anim names.
+        private static IEnumerator RenderPermits(Vector3 spawnPos, List<string> notRendered)
+        {
+            facadesRendered = stagesRendered = permitsSkipped = 0;
+            string dir = FacadeImageRectStore.ImageDir;
+            // Drop the previous rects before touching a PNG: if the sweep stops part-way (the colony
+            // unloads, a write fails), the game-data export then finds new PNGs with no rects and
+            // links nothing, rather than a new PNG with an old rect. Without that, keep the old set.
+            permitsRan = false;
+            try
+            {
+                if (File.Exists(FacadeImageRectStore.PersistPath))
+                    File.Delete(FacadeImageRectStore.PersistPath);
+                permitsRan = true;
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("OniExtract: could not clear " + FacadeImageRectStore.PersistPath
+                    + ", so the previous skin and artwork renders are kept: " + e.Message);
+            }
+            if (!permitsRan)
+                yield break;
+            if (Directory.Exists(dir))
+                foreach (string stale in Directory.GetFiles(dir, "*.png"))
+                    File.Delete(stale);
+
+            var facades = new List<Database.BuildingFacadeResource>(Db.GetBuildingFacades().resources);
+            facades.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
+            foreach (var facade in facades)
+            {
+                if (facade == null) continue;
+                int skippedBefore = permitsSkipped;
+                var one = RenderPermit(facade.Id, Assets.GetBuildingDef(facade.PrefabID), facade.AnimFile, null, spawnPos,
+                    go =>
+                    {
+                        var bf = go.GetComponent<BuildingFacade>();
+                        if (bf == null) throw new InvalidOperationException("no BuildingFacade");
+                        bf.ApplyBuildingFacade(facade);
+                    });
+                while (one.MoveNext())
+                    yield return one.Current;
+                if (FacadeRects.ContainsKey(facade.Id)) facadesRendered++;
+                else if (permitsSkipped == skippedBefore) notRendered.Add(facade.Id);
+            }
+
+            var stages = new List<Database.ArtableStage>(Db.GetArtableStages().resources);
+            stages.Sort((a, b) => string.CompareOrdinal(a.id, b.id));
+            foreach (var stage in stages)
+            {
+                if (stage == null) continue;
+                int skippedBefore = permitsSkipped;
+                var one = RenderPermit(stage.id, Assets.GetBuildingDef(stage.prefabId), stage.animFile, stage.anim, spawnPos,
+                    go =>
+                    {
+                        var artable = go.GetComponent<Artable>();
+                        if (artable == null) throw new InvalidOperationException("no Artable");
+                        artable.SetStage(stage.id, true);
+                    });
+                while (one.MoveNext())
+                    yield return one.Current;
+                if (FacadeRects.ContainsKey(stage.id)) stagesRendered++;
+                else if (permitsSkipped == skippedBefore) notRendered.Add(stage.id);
+            }
+        }
+
+        // One skin or artwork render, written as facade_image/{id}.png. The building is spawned
+        // as the sweep spawns it and dressed by `apply`, or drawn art-only with `animFile` as its
+        // kanim; a spawn that draws nothing is drawn art-only, as in the sweep. `poseAnim` poses
+        // that anim instead of choosing one. A permit for a building that is not loaded, or
+        // that has neither a safe spawn nor art, is counted skipped.
+        private static IEnumerator RenderPermit(string id, BuildingDef def, string animFile, string poseAnim,
+            Vector3 pos, Action<GameObject> apply)
+        {
+            KAnimFile anim = string.IsNullOrEmpty(animFile) ? null : Assets.GetAnim(animFile);
+            if (def == null) { permitsSkipped++; yield break; }
+            string dir = FacadeImageRectStore.ImageDir;
+
+            bool spawned = BuildingSpawnFilter.IsRenderable(def);
+            GameObject temp = null;
+            if (spawned)
+            {
+                try
+                {
+                    temp = def.Create(pos, null, new List<Tag> { SimHashes.Unobtanium.CreateTag() }, null, 100f, def.BuildingComplete);
+                    if (temp != null) apply(temp);
+                }
+                catch (Exception e)
+                {
+                    Debug.LogWarning("OniExtract: could not dress " + def.PrefabID + " as " + id + ": " + e.Message);
+                    if (temp != null) Util.KDestroyGameObject(temp);
+                    temp = null;
+                }
+                if (temp != null)
+                {
+                    temp.AddOrGet<BuildingImageSnapshotter>().StartExport(dir, FacadeRects, def.WidthInCells, def.HeightInCells,
+                        FacadeReport, "spawned", outputName: id, anim: poseAnim);
+                    while (!temp.IsNullOrDestroyed())
+                        yield return null;
+                }
+                if (FacadeRects.ContainsKey(id))
+                    yield break;
+            }
+
+            if (anim == null || !BuildingSpawnFilter.HasArt(def)) { permitsSkipped++; yield break; }
+            if (spawned)
+                Debug.LogWarning("OniExtract: " + id + " drew nothing on a spawned " + def.PrefabID + "; rendering it art-only.");
+            temp = CreateArtOnly(def, pos, new[] { anim });
+            if (temp == null) { permitsSkipped++; yield break; }
+            temp.AddOrGet<BuildingImageSnapshotter>().StartExport(dir, FacadeRects, def.WidthInCells, def.HeightInCells,
+                FacadeReport, "artOnly", outputName: id, anim: poseAnim);
+            while (!temp.IsNullOrDestroyed())
+                yield return null;
         }
 
         // The EffectTemplate entity described above, carrying `source`'s kanim (or `animFiles`
@@ -587,6 +737,58 @@ namespace OniExtract2024.building
             File.WriteAllText(path, root.ToString(Formatting.Indented));
             Debug.Log("OniExtract: buildings with uiImageRect placement: " + placed + " / " + list.Count
                 + (removed > 0 ? ", " + removed + " stale rects removed" : ""));
+        }
+
+        // Puts this sweep's skin and artwork renders into the current building_facades.json and
+        // artable_stages.json (`image` + `imageRect`, or neither), as PatchBuildingJsonRects does
+        // for building.json, so the export is whole without another game-data run. The durable
+        // route is facade_image_rects.json, which the game-data export reads.
+        private static void PatchFacadeJson(IDictionary<string, UiImageRect> rects)
+        {
+            string dbDir = BaseExport.BuildExportPath(Util.RootFolder(), "database", DlcManager.IsExpansion1Active());
+            foreach (var file in new[] { new[] { "building_facades.json", "facades" }, new[] { "artable_stages.json", "stages" } })
+            {
+                string path = Path.Combine(dbDir, file[0]);
+                try
+                {
+                    if (!File.Exists(path))
+                    {
+                        Debug.LogWarning("OniExtract: " + file[0] + " not found at " + path
+                            + "; run Export Game Data so the skin and artwork renders are linked from it.");
+                        continue;
+                    }
+                    JObject root = JObject.Parse(File.ReadAllText(path));
+                    if (!(root[file[1]] is JArray list)) continue;
+                    int placed = 0;
+                    foreach (JObject entry in list.OfType<JObject>())
+                    {
+                        string id = (string)entry["id"];
+                        if (id != null && rects.TryGetValue(id, out UiImageRect r))
+                        {
+                            entry["image"] = "facade_image/" + id + ".png";
+                            entry["imageRect"] = new JObject
+                            {
+                                ["x"] = Round(r.x),
+                                ["y"] = Round(r.y),
+                                ["w"] = Round(r.w),
+                                ["h"] = Round(r.h),
+                            };
+                            placed++;
+                        }
+                        else
+                        {
+                            entry.Remove("image");
+                            entry.Remove("imageRect");
+                        }
+                    }
+                    File.WriteAllText(path, root.ToString(Formatting.Indented));
+                    Debug.Log("OniExtract: " + file[0] + " entries with a hi-res render: " + placed + " / " + list.Count);
+                }
+                catch (Exception e)
+                {
+                    Debug.LogWarning("OniExtract: could not link renders from " + path + ": " + e.Message);
+                }
+            }
         }
 
         // 4 decimals ≈ 0.02 px at 200 px/cell — finer than the render — while keeping the

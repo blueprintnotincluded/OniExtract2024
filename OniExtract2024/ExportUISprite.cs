@@ -175,7 +175,7 @@ public class ExportUISprite : BaseExport
                 {
                     Sprite UISprite = permitResource.GetPermitPresentationInfo().sprite;
                     
-                    if (UISprite != null && UISprite != Assets.GetSprite("unknown"))
+                    if (IsRealIcon(UISprite))
                     {
                         AnimTool.WriteUISpriteToFile(UISprite, ExportFacadeDir, GetFacadeUIImageFileName(permitResource));
                         this.AddFacadeInfos(permitResource.Id, UISprite, UI.StripLinkFormatting(permitResource.Name));
@@ -198,7 +198,13 @@ public class ExportUISprite : BaseExport
         }
     }
 
-    private string GetFacadeUIImageFileName(PermitResource permitResource)
+    // Also read by ExportFacades, so the JSON points at the file this step wrote.
+    // Whether a permit's presentation sprite is one worth writing: not missing, not the game's
+    // "unknown" placeholder. ExportFacades links an icon only when this holds, so a file an
+    // earlier run left in ui_image_facade/ is never passed off as current.
+    public static bool IsRealIcon(Sprite sprite) => sprite != null && sprite != Assets.GetSprite("unknown");
+
+    public static string GetFacadeUIImageFileName(PermitResource permitResource)
     {
         return SingletonOptions<ModOptions>.Instance.SaveUIFileName == ModOptions.SaveNameMod.ID
             ? permitResource.Id

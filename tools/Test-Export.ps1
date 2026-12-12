@@ -116,9 +116,9 @@ $GameLibs = Resolve-FullPath $GameLibs
 
 # What an export consists of. `images\` and building.pre-mod-merge.json, which older runs left
 # in the same folder, are not written by the current mod and are left out.
-$exportDirs = @('database', 'ui_image', 'ui_image_facade', 'connection_sprites', 'category_icons')
-$exportFiles = @('ui_image_rects.json', 'pose_overrides.json', 'connection_sprite_cells.json', 'building_image_report.json')
-$imageDirs = @('ui_image', 'ui_image_facade', 'connection_sprites', 'category_icons')
+$exportDirs = @('database', 'ui_image', 'ui_image_facade', 'facade_image', 'connection_sprites', 'category_icons', 'shape_projector')
+$exportFiles = @('ui_image_rects.json', 'pose_overrides.json', 'connection_sprite_cells.json', 'building_image_report.json', 'facade_image_rects.json', 'facade_image_report.json', 'shape_projector\cell_fixtures.json')
+$imageDirs = @('ui_image', 'ui_image_facade', 'facade_image', 'connection_sprites', 'category_icons', 'shape_projector')
 
 if (-not (Test-Path (Join-Path $ExportDir 'database\building.json'))) {
     throw "No database\building.json under $ExportDir -- wrong -ExportDir, or Export Game Data has not been run."
@@ -577,6 +577,18 @@ public static class OniExportCheck
         if (!Near((double)a["origin"]["x"], ox) || !Near((double)a["origin"]["y"], oy))
             return "origin is " + Short(a["origin"]) + ", expected (" + ox + "," + oy + ")";
         return null;
+    }
+
+    // Two {x, y, w, h} rects equal to within the sidecar's 4-decimal rounding. Compared as numbers
+    // rather than with JToken.DeepEquals, which tells 2 from 2.0.
+    static bool SameRect(JToken a, JToken b)
+    {
+        foreach (string k in new[] { "x", "y", "w", "h" })
+        {
+            double u, v;
+            if (!Number(a, k, out u) || !Number(b, k, out v) || Math.Abs(u - v) > 0.0001) return false;
+        }
+        return true;
     }
 
     static bool Number(JToken parent, string key, out double value)
@@ -1458,6 +1470,10 @@ public static class OniExportCheck
         r.On(A, "WaterTrap", "no operationRange", b => Area(b, "operationRange") != null ? "has an operationRange" : null);
 
         CheckBlueprintSettings(r);
+        CheckShapeProjector(r, exportDir);
+        CheckReceptacles(r, exportDir);
+        CheckFacades(r, exportDir);
+        CheckFacadeImages(r, exportDir, allowPartial);
 
         return r.Out;
     }
@@ -1614,6 +1630,327 @@ public static class OniExportCheck
         r.On(B, "MethaneGenerator", "no EnergyGenerator (ignoreBatteryRefillPercent)", b => KeysExclude(b, "EnergyGenerator"));
         r.On(B, "Door", "Door and AccessControl", b => KeysInclude(b, "Door", "AccessControl"));
         r.On(B, "SP_PlanShapeProjector", "ShapeProjector_ShapeProjectorLogic (Shape Projector mod)", b => KeysInclude(b, "ShapeProjector_ShapeProjectorLogic"));
+    }
+
+    // The Shape Projector mod's catalogue, icons and cell fixtures: present exactly when the
+    // mod's building is, and the fixtures agree with cells worked out by hand from the mod's
+    // source (ShapeProjector/ModAssets.cs).
+    static void CheckShapeProjector(Run r, string exportDir)
+    {
+        const string G = "shape projector";
+        const string Prefab = "SP_PlanShapeProjector";
+        string catalogPath = Path.Combine(exportDir, "database", "shape_projector.json");
+        string assetDir = Path.Combine(exportDir, "shape_projector");
+        bool hasBuilding = r.ByName.ContainsKey(Prefab);
+        bool hasCatalog = File.Exists(catalogPath);
+        r.Add("invariant", "shape_projector.json is present exactly when " + Prefab + " is exported",
+            hasBuilding == hasCatalog,
+            hasBuilding ? "the building is exported but database/shape_projector.json is not"
+                        : "database/shape_projector.json is left over from a run with the mod enabled");
+        if (!hasCatalog)
+        {
+            r.Out.Add(new OniCheck { Group = G, Name = "Shape Projector output", Status = "SKIP", Detail = "the mod is not in this export" });
+            return;
+        }
+
+        var catalog = Load(catalogPath) as JObject;
+        var shapes = (catalog == null ? null : catalog["shapes"] as JArray) ?? new JArray();
+        var origins = (catalog == null ? null : catalog["origins"] as JArray) ?? new JArray();
+        r.Add(G, "catalogue lists 8 shapes and 9 origins", shapes.Count == 8 && origins.Count == 9,
+            shapes.Count + " shapes, " + origins.Count + " origins");
+        var noSprite = new List<string>();
+        foreach (var e in shapes.OfType<JObject>().Concat(origins.OfType<JObject>()))
+        {
+            string sprite = Str(e["sprite"]);
+            if (sprite == null || !File.Exists(Path.Combine(assetDir, sprite))) noSprite.Add(Str(e["id"]) ?? "<no id>");
+        }
+        r.Add(G, "every shape and origin has its icon in shape_projector/", noSprite.Count == 0, Sample(noSprite));
+        r.Add(G, "origins start with the centre", origins.Count > 0 && Str(origins[0]["id"]) == "shape_origin_center",
+            origins.Count > 0 ? "first origin is " + Short(origins[0]["id"]) : "no origins");
+        r.Add(G, "default HighlightColor is white", Str(catalog["defaultHighlightColor"]) == "FFFFFFFF",
+            "defaultHighlightColor is " + Short(catalog["defaultHighlightColor"]));
+        var tints = catalog["tintableSymbols"] as JArray;
+        r.Add(G, "tintable symbols are tintable_bloom, tintable_fx, tintable_off",
+            tints != null && tints.Select(t => (string)t).OrderBy(s => s, StringComparer.Ordinal)
+                .SequenceEqual(new[] { "tintable_bloom", "tintable_fx", "tintable_off" }),
+            "tintableSymbols is " + Short(catalog["tintableSymbols"]));
+        foreach (string id in new[] { "shapeproject_circle", "shapeproject_rect", "shapeproject_diamond", "shapeproject_octagon" })
+            r.Add(G, id + " does not turn", RotationMatters(shapes, id) == false, "rotationMatters is " + Short(RotationToken(shapes, id)));
+        foreach (string id in new[] { "shapeproject_triangle_equilateral", "shapeproject_triangle_rightangle" })
+            r.Add(G, id + " turns", RotationMatters(shapes, id) == true, "rotationMatters is " + Short(RotationToken(shapes, id)));
+
+        string fixturesPath = Path.Combine(assetDir, "cell_fixtures.json");
+        if (!File.Exists(fixturesPath))
+        {
+            r.Add(G, "cell_fixtures.json is present", false, "absent: see Player.log for 'Shape Projector'");
+            return;
+        }
+        var fixtures = Load(fixturesPath) as JObject;
+        var cases = (fixtures == null ? null : fixtures["cases"] as JArray) ?? new JArray();
+        r.Add(G, "no fixture call failed", fixtures != null && fixtures["failures"] != null && (int)fixtures["failures"] == 0,
+            "failures is " + Short(fixtures == null ? null : fixtures["failures"]));
+        // 8 shapes x 9 origins x 6 sizes x 4 rotations x 2 thicknesses, plus 8 x 7 widths x 4 linked.
+        r.Add(G, "3680 fixtures, matching the catalogue", cases.Count == 3680
+            && fixtures["count"] != null && (int)fixtures["count"] == cases.Count
+            && catalog["fixtureCount"] != null && (int)catalog["fixtureCount"] == cases.Count,
+            cases.Count + " cases, count " + Short(fixtures["count"]) + ", catalogue " + Short(catalog["fixtureCount"]));
+        var empty = cases.OfType<JObject>().Where(c => !((c["cells"] as JArray) ?? new JArray()).Any())
+            .Select(c => FixtureName(c)).ToList();
+        r.Add(G, "every fixture has cells", empty.Count == 0, Sample(empty));
+
+        // Worked out by hand from ModAssets.cs (2026-12-11).
+        FixtureIs(r, cases, "shapeproject_circle", "shape_origin_center", 1, 1, 0, false, "[[0,0]]");
+        FixtureIs(r, cases, "shapeproject_rect", "shape_origin_bl", 2, 3, 0, false, "[[0,0],[0,1],[0,2],[1,0],[1,1],[1,2]]");
+        FixtureIs(r, cases, "shapeproject_circle", "shape_origin_center", 5, 5, 0, false,
+            "[[-2,-1],[-2,0],[-2,1],[-1,-2],[-1,2],[0,-2],[0,2],[1,-2],[1,2],[2,-1],[2,0],[2,1]]");
+        FixtureIs(r, cases, "shapeproject_circle", "shape_origin_center", 5, 5, 0, true,
+            "[[-2,-1],[-2,0],[-2,1],[-1,-2],[-1,-1],[-1,1],[-1,2],[0,-2],[0,2],[1,-2],[1,-1],[1,1],[1,2],[2,-1],[2,0],[2,1]]");
+        FixtureCountIs(r, cases, "shapeproject_rect", "shape_origin_tr", 7, 7, 0, false, 24);
+        FixtureCountIs(r, cases, "shapeproject_rect", "shape_origin_center", 12, 12, 3, true, 44);
+
+        // The hi-res render goes through the building's own OnSpawn, which hides the joint arms.
+        var report = r.Report;
+        var entry = report == null ? null : report[Prefab] as JObject;
+        if (entry == null)
+            r.Out.Add(new OniCheck { Group = G, Name = Prefab + " is rendered spawned", Status = "SKIP", Detail = "no building_image_report.json entry" });
+        else
+            r.Add(G, Prefab + " is rendered spawned", Str(entry["render"]) == "spawned", "render is " + Short(entry["render"]));
+    }
+
+    static JToken RotationToken(JArray shapes, string id)
+    {
+        var s = shapes.OfType<JObject>().FirstOrDefault(e => Str(e["id"]) == id);
+        return s == null ? null : s["rotationMatters"];
+    }
+
+    static bool? RotationMatters(JArray shapes, string id)
+    {
+        var t = RotationToken(shapes, id);
+        if (t == null || t.Type != JTokenType.Boolean) return null;
+        return (bool)t;
+    }
+
+    static string FixtureName(JObject c)
+    {
+        return Str(c["shapeId"]) + " " + Str(c["originId"]) + " " + Short(c["width"]) + "x" + Short(c["height"])
+            + " r" + Short(c["rotationState"]) + (IsTrue(c["isThicc"]) ? " thick" : "") + (IsTrue(c["linkedDimensions"]) ? " linked" : "");
+    }
+
+    static JObject FindFixture(JArray cases, string shape, string origin, int w, int h, int rotation, bool thick)
+    {
+        return cases.OfType<JObject>().FirstOrDefault(c => Str(c["shapeId"]) == shape && Str(c["originId"]) == origin
+            && (int)c["width"] == w && (int)c["height"] == h && (int)c["rotationState"] == rotation
+            && IsTrue(c["isThicc"]) == thick && !IsTrue(c["linkedDimensions"]));
+    }
+
+    static void FixtureIs(Run r, JArray cases, string shape, string origin, int w, int h, int rotation, bool thick, string cells)
+    {
+        string name = shape + " " + origin + " " + w + "x" + h + " r" + rotation + (thick ? " thick" : "") + " cells";
+        var c = FindFixture(cases, shape, origin, w, h, rotation, thick);
+        string actual = c == null ? null : c["cells"].ToString(Formatting.None);
+        r.Add("shape projector", name, actual == cells, c == null ? "no such fixture" : "cells are " + actual + ", expected " + cells);
+    }
+
+    static void FixtureCountIs(Run r, JArray cases, string shape, string origin, int w, int h, int rotation, bool thick, int count)
+    {
+        string name = shape + " " + origin + " " + w + "x" + h + " r" + rotation + (thick ? " thick" : "") + " has " + count + " cells";
+        var c = FindFixture(cases, shape, origin, w, h, rotation, thick);
+        var a = c == null ? null : c["cells"] as JArray;
+        r.Add("shape projector", name, a != null && a.Count == count, a == null ? "no such fixture" : a.Count + " cells");
+    }
+
+    // What farm tiles, planters, incubators and pedestals accept (receptacle), and the plant
+    // each seed grows into (items.json seeds[].plantableSeed).
+    static void CheckReceptacles(Run r, string exportDir)
+    {
+        const string G = "receptacles";
+        var unsorted = new List<string>();
+        var plotWithout = new List<string>();
+        foreach (var kv in r.ByName)
+        {
+            var rec = kv.Value["receptacle"] as JObject;
+            if (kv.Value["plantablePlot"] is JObject && rec == null) plotWithout.Add(kv.Key);
+            if (rec == null) continue;
+            var ids = ((rec["acceptedEntities"] as JArray) ?? new JArray()).Select(x => Str(x)).ToList();
+            if (ids.Any(x => x == null) || !ids.SequenceEqual(ids.Distinct().OrderBy(x => x, StringComparer.Ordinal))) unsorted.Add(kv.Key);
+        }
+        r.Add("invariant", "every plantablePlot building has a receptacle", plotWithout.Count == 0, Sample(plotWithout));
+        r.Add("invariant", "receptacle.acceptedEntities are distinct and in ordinal order", unsorted.Count == 0, Sample(unsorted));
+
+        r.On(G, "FarmTile", "crop and water seeds, rotatable, no backwall or large seeds", b => ReceptacleIs(b, "PlantablePlot",
+            new[] { "CropSeed", "WaterSeed" }, "BasicSingleHarvestPlantSeed KelpPlantSeed SpiceVineSeed", "PlanktonCoralSeed DewPalmSeed", true));
+        r.On(G, "PlanterBox", "crop seeds that grow up", b => ReceptacleIs(b, "PlantablePlot",
+            new[] { "CropSeed" }, "BasicSingleHarvestPlantSeed", "KelpPlantSeed SpiceVineSeed", false));
+        r.On(G, "WideFarmTile", "large seeds only", b => ReceptacleIs(b, "PlantablePlot",
+            null, "DewPalmSeed", "BasicSingleHarvestPlantSeed", false));
+        r.On(G, "LargeBackwallFarm", "backwall seeds", b => ReceptacleIs(b, "PlantablePlot",
+            null, "PlanktonCoralSeed UrchinPlantSeed", "BasicSingleHarvestPlantSeed", false));
+        r.On(G, "EggIncubator", "eggs", b => ReceptacleIs(b, "EggIncubator", new[] { "Egg" }, "HatchEgg", "BasicSingleHarvestPlantSeed", null));
+        r.On(G, "ItemPedestal", "any direction, pedestal-displayable only", b =>
+        {
+            var rec = b["receptacle"] as JObject;
+            if (rec == null) return "no receptacle";
+            if (Str(rec["direction"]) != "Any" || Str(rec["requiredTag"]) != "PedestalDisplayable")
+                return "direction " + Short(rec["direction"]) + ", requiredTag " + Short(rec["requiredTag"]);
+            return ReceptacleIs(b, "OrnamentReceptacle", null, "BasicSingleHarvestPlantSeed HatchEgg", "", null);
+        });
+        r.On(G, "FarmTile", "plants stay tame", b => IsTrue(b["receptacle"] == null ? null : b["receptacle"]["plantedWild"]) ? "plantedWild is true" : null);
+        foreach (string nc in new[] { "NC_NaturalPlanter", "NC_NaturalPlanterWide", "NC_NaturalPlanterBackwall" })
+            r.On(G, nc, "plants grow wild", b => IsTrue(b["receptacle"] == null ? null : b["receptacle"]["plantedWild"]) ? null : "receptacle is " + Short(b["receptacle"]));
+
+        string itemsPath = Path.Combine(exportDir, "database", "items.json");
+        var items = File.Exists(itemsPath) ? Load(itemsPath) as JObject : null;
+        var seeds = items == null ? new List<JObject>() : ((items["seeds"] as JArray) ?? new JArray()).OfType<JObject>().ToList();
+        // Any entities.json entry, not only r.Plants: Wheezewort (ColdBreather) carries no Plant tag
+        // on its prefab, so it is not in r.Plants, but the website can still find it by name.
+        string entitiesPath = Path.Combine(exportDir, "database", "entities.json");
+        var entities = File.Exists(entitiesPath) ? Load(entitiesPath) as JObject : null;
+        var entityNames = new HashSet<string>(entities == null ? new List<string>()
+            : ((entities["entities"] as JArray) ?? new JArray()).OfType<JObject>().Select(e => Str(e["name"])).Where(n => n != null));
+        var noPlant = new List<string>();
+        foreach (var s in seeds)
+        {
+            var ps = s["plantableSeed"] as JObject;
+            string plant = ps == null ? null : Str(ps["plantId"]);
+            if (plant == null || !entityNames.Contains(plant)) noPlant.Add(Str(s["name"]) + " -> " + (plant ?? "<none>"));
+        }
+        r.Add("invariant", "every seed names its plant, an entities.json entity", seeds.Count > 0 && noPlant.Count == 0,
+            seeds.Count == 0 ? "no seeds in items.json" : Sample(noPlant));
+        SeedIs(r, seeds, "BasicSingleHarvestPlantSeed", "BasicSingleHarvestPlant", "Top");
+        SeedIs(r, seeds, "SpiceVineSeed", "SpiceVine", "Bottom");
+    }
+
+    // depositTags (null: not checked), the class, prefabs that must and must not be accepted
+    // (space-separated), and whether it is rotatable (null: not checked).
+    static string ReceptacleIs(JObject b, string type, string[] depositTags, string accepts, string rejects, bool? rotatable)
+    {
+        var rec = b["receptacle"] as JObject;
+        if (rec == null) return "no receptacle";
+        if (Str(rec["type"]) != type) return "type is " + Short(rec["type"]) + ", expected " + type;
+        var tags = ((rec["depositTags"] as JArray) ?? new JArray()).Select(x => Str(x)).ToList();
+        if (depositTags != null && !tags.SequenceEqual(depositTags)) return "depositTags are " + Short(rec["depositTags"]);
+        if (rotatable.HasValue && IsTrue(rec["rotatable"]) != rotatable.Value) return "rotatable is " + Short(rec["rotatable"]);
+        var ids = ((rec["acceptedEntities"] as JArray) ?? new JArray()).Select(x => Str(x)).ToList();
+        var missing = accepts.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Where(x => !ids.Contains(x)).ToList();
+        var extra = rejects.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Where(x => ids.Contains(x)).ToList();
+        if (missing.Count > 0) return "does not accept " + string.Join(", ", missing);
+        if (extra.Count > 0) return "accepts " + string.Join(", ", extra);
+        return null;
+    }
+
+    static void SeedIs(Run r, List<JObject> seeds, string seed, string plant, string direction)
+    {
+        var s = seeds.FirstOrDefault(x => Str(x["name"]) == seed);
+        var ps = s == null ? null : s["plantableSeed"] as JObject;
+        string problem = s == null ? null
+            : ps == null ? "no plantableSeed"
+            : Str(ps["plantId"]) != plant ? "plantId is " + Short(ps["plantId"])
+            : Str(ps["direction"]) != direction ? "direction is " + Short(ps["direction"])
+            : null;
+        if (s == null)
+            r.Out.Add(new OniCheck { Group = "receptacles", Name = seed + " grows " + plant, Status = "SKIP", Detail = "not in items.json" });
+        else
+            r.Add("receptacles", seed + " grows " + plant + ", planted " + direction, problem == null, problem);
+    }
+
+    // building_facades.json and artable_stages.json: every entry names a building in this export
+    // and an icon on disk.
+    static void CheckFacades(Run r, string exportDir)
+    {
+        const string G = "facades";
+        foreach (var file in new[] { new[] { "building_facades.json", "facades" }, new[] { "artable_stages.json", "stages" } })
+        {
+            string path = Path.Combine(exportDir, "database", file[0]);
+            if (!File.Exists(path))
+            {
+                r.Add("invariant", file[0] + " is present", false, "absent: written by Export Game Data since 2026-12");
+                continue;
+            }
+            var list = ((Load(path) as JObject ?? new JObject())[file[1]] as JArray ?? new JArray()).OfType<JObject>().ToList();
+            var ids = list.Select(e => Str(e["id"])).ToList();
+            var badPrefab = list.Where(e => !r.ByName.ContainsKey(Str(e["prefabId"]) ?? "")).Select(e => Str(e["id"]) + " -> " + Short(e["prefabId"])).ToList();
+            var noIcon = list.Where(e => Str(e["sprite"]) == null || !File.Exists(Path.Combine(exportDir, Str(e["sprite"])))).Select(e => Str(e["id"])).ToList();
+            r.Add("invariant", file[0] + " ids are present, distinct and sorted", list.Count > 0 && ids.All(i => i != null)
+                && ids.SequenceEqual(ids.Distinct().OrderBy(i => i, StringComparer.Ordinal)), list.Count + " entries");
+            r.Add("invariant", "every " + file[0] + " entry is for a building in building.json", badPrefab.Count == 0, Sample(badPrefab));
+            r.Add(G, "every " + file[0] + " entry has its icon in ui_image_facade/", noIcon.Count == 0, Sample(noIcon));
+            int onMods = list.Count(e => { JObject b; return r.ByName.TryGetValue(Str(e["prefabId"]) ?? "", out b) && Str(b["mod"]) != null; });
+            r.Out.Add(new OniCheck { Group = "info", Name = file[0] + " entries", Status = "PASS",
+                Detail = list.Count + " (" + onMods + " on mod buildings)" });
+            if (file[1] == "facades")
+            {
+                FacadeIs(r, list, "Bed_canopy", e => Str(e["prefabId"]) == "Bed" && Str(e["animFile"]) != null ? null : "entry is " + Short(e));
+            }
+            else
+            {
+                FacadeIs(r, list, "Canvas_Bad", e => Str(e["prefabId"]) == "Canvas" && Str(e["quality"]) == "Bad" && (int)e["decor"] == 5
+                    && Str(e["anim"]) == "art_a" ? null : "entry is " + Short(e));
+                FacadeIs(r, list, "CanvasTall_Good10", e => Str(e["prefabId"]) == "CanvasTall" && Str(e["quality"]) == "Great" ? null : "entry is " + Short(e));
+            }
+        }
+    }
+
+    // The skin and artwork renders (path 2): facade_image/{id}.png with a rect in
+    // facade_image_rects.json for each, and building_facades.json / artable_stages.json pointing
+    // at them.
+    static void CheckFacadeImages(Run r, string exportDir, bool allowPartial)
+    {
+        const string G = "facades";
+        string rectsPath = Path.Combine(exportDir, "facade_image_rects.json");
+        if (!File.Exists(rectsPath))
+        {
+            r.Missing("facade_image_rects.json is present", "absent: written by the building-image tool since 2026-12", allowPartial);
+            return;
+        }
+        var rects = Load(rectsPath) as JObject ?? new JObject();
+        string dir = Path.Combine(exportDir, "facade_image");
+        var bad = new List<string>();
+        foreach (var p in rects.Properties())
+        {
+            string detail;
+            if (!RectMatchesPng(p.Value, Path.Combine(dir, p.Name + ".png"), out detail)) bad.Add(p.Name + " (" + detail + ")");
+        }
+        var orphans = Directory.Exists(dir)
+            ? Directory.GetFiles(dir, "*.png").Select(f => Path.GetFileNameWithoutExtension(f)).Where(n => rects[n] == null).ToList()
+            : new List<string>();
+        r.Add("invariant", "every facade_image_rects.json rect has its PNG, same aspect", bad.Count == 0, Sample(bad));
+        r.Add("invariant", "every facade_image PNG has a rect", orphans.Count == 0, Sample(orphans));
+
+        string reportPath = Path.Combine(exportDir, "facade_image_report.json");
+        var report = File.Exists(reportPath) ? Load(reportPath) as JObject : null;
+        var clipped = report == null ? new List<string>()
+            : report.Properties().Where(p => IsTrue(p.Value["clipped"])).Select(p => p.Name).ToList();
+        r.Add("invariant", "no skin or artwork render is clipped", report != null && clipped.Count == 0,
+            report == null ? "facade_image_report.json is absent" : Sample(clipped));
+
+        foreach (var file in new[] { new[] { "building_facades.json", "facades" }, new[] { "artable_stages.json", "stages" } })
+        {
+            string path = Path.Combine(exportDir, "database", file[0]);
+            if (!File.Exists(path)) continue;
+            var list = ((Load(path) as JObject ?? new JObject())[file[1]] as JArray ?? new JArray()).OfType<JObject>().ToList();
+            // Paired, the image named after the id, and the rect the sidecar holds for it.
+            var mismatched = list.Where(e => (Str(e["image"]) != null) != (e["imageRect"] is JObject)
+                || (Str(e["image"]) != null && (rects[Str(e["id"])] == null
+                    || Str(e["image"]) != "facade_image/" + Str(e["id"]) + ".png"
+                    || !SameRect(e["imageRect"], rects[Str(e["id"])])))).Select(e => Str(e["id"])).ToList();
+            int rendered = list.Count(e => Str(e["image"]) != null);
+            r.Add("invariant", file[0] + " image and imageRect come together, from facade_image_rects.json", mismatched.Count == 0, Sample(mismatched));
+            r.Out.Add(new OniCheck { Group = "info", Name = file[0] + " entries without a hi-res render", Status = "PASS",
+                Detail = (list.Count - rendered) + " of " + list.Count + ": "
+                    + Sample(list.Where(e => Str(e["image"]) == null).Select(e => Str(e["id"])).ToList()) });
+        }
+        foreach (string id in new[] { "Bed_canopy", "Canvas_Bad" })
+            r.Add(G, id + " has a hi-res render", rects[id] != null && File.Exists(Path.Combine(dir, id + ".png")), "no rect or PNG");
+    }
+
+    static void FacadeIs(Run r, List<JObject> list, string id, Func<JObject, string> test)
+    {
+        var e = list.FirstOrDefault(x => Str(x["id"]) == id);
+        if (e == null) { r.Add("facades", id, false, "no such entry"); return; }
+        string problem;
+        try { problem = test(e); }
+        catch (Exception ex) { problem = "entry is malformed: " + ex.Message; }
+        r.Add("facades", id, problem == null, problem);
     }
 }
 '@
