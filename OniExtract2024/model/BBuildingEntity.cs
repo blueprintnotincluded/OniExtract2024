@@ -134,6 +134,10 @@ namespace OniExtract2024
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public List<OutAreaOfEffect> areasOfEffect = null;
         public OutPlantablePlot plantablePlot;
+        // What can be put in the building's SingleEntityReceptacle (seeds, eggs, pedestal items);
+        // omitted when it has none. See docs/EXPORT_SCHEMA.md ("Receptacles").
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public OutReceptacle receptacle;
         public List<OutElementConverter> elementConverters = new List<OutElementConverter>();
         public List<OutElementConsumer> elementConsumers = new List<OutElementConsumer>();
         public List<OutPassiveElementConsumer> passiveElementConsumers = new List<OutPassiveElementConsumer>();

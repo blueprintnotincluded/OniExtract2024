@@ -130,6 +130,14 @@ public class ExportBuilding : BaseExport
         {
             bBuild.plantablePlot = null;
         }
+        try
+        {
+            bBuild.receptacle = ReceptacleBuilder.Build(go);
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning("OniExtract: receptacle of " + buildingDef.PrefabID + " not exported: " + e.Message);
+        }
         ElementConsumer[] elementConsumers = go.GetComponents<ElementConsumer>();
         if (elementConsumers != null && elementConsumers.Length > 0)
         {

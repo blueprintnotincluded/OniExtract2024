@@ -11,7 +11,8 @@ namespace OniExtract2024
         public BVector2 kBoxCollider2D;
         public OutPickupable pickupable;
         public OutPrimaryElement primaryElement;
-        public PlantableSeed plantableSeed;
+        [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+        public OutPlantableSeed plantableSeed;
         public MutantPlant mutantPlant;
 
         public BSeed(string name, KPrefabID kPrefabID)
