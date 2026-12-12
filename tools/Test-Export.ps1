@@ -33,8 +33,8 @@ that used to be done by hand after every in-game run.
        - the layer and tag shapes of the replacement fields (docs/EXPORT_SCHEMA.md,
          "Replacement fields");
        - the spot checks listed in docs/WEBSITE_ROCKET_MODULES.md section 5,
-         docs/AREA_OF_EFFECT.md "Verification checklist" and docs/EXPORT_SCHEMA.md
-         "Replacement fields".
+         docs/AREA_OF_EFFECT.md "Verification checklist", docs/EXPORT_SCHEMA.md
+         "Replacement fields" and docs/GAME_INTERNALS.md "Secondary conduit ports".
      A spot check naming a building this export does not contain (no Spaced Out, say) is
      reported as skipped, not failed.
 
@@ -507,6 +507,24 @@ public static class OniExportCheck
     }
 
     static bool Near(double a, double b) { return Math.Abs(a - b) < 1e-6; }
+
+    // Compares a building's gas, liquid and solid ports with the expected set, each written
+    // "GasInput(-1,0)" with a trailing * when isSecondary. Other port types are not looked at.
+    static string ConduitPortsAre(JObject b, params string[] expected)
+    {
+        var actual = new List<string>();
+        foreach (var u in (b["utilities"] as JArray ?? new JArray()).OfType<JObject>())
+        {
+            string type = (string)u["type"];
+            if (!type.StartsWith("Gas") && !type.StartsWith("Liquid") && !type.StartsWith("Solid")) continue;
+            actual.Add(type + "(" + (int)(double)u["offset"]["x"] + "," + (int)(double)u["offset"]["y"] + ")"
+                + (IsTrue(u["isSecondary"]) ? "*" : ""));
+        }
+        actual.Sort(StringComparer.Ordinal);
+        var want = expected.OrderBy(s => s, StringComparer.Ordinal).ToList();
+        return actual.SequenceEqual(want) ? null
+            : "conduit ports are [" + string.Join(" ", actual) + "], expected [" + string.Join(" ", want) + "]";
+    }
 
     static bool ContainsString(JToken arr, string value)
     {
@@ -1276,6 +1294,35 @@ public static class OniExportCheck
         r.On(R, "Wire", "no settings keys", b => AnyOf(b, SettingsKeys));
         r.On(R, "Tile", "no settings keys", b => AnyOf(b, SettingsKeys));
         r.On(R, "GasLogicValve", "no valve", b => Has(b, "valve") ? "has valve " + Short(b["valve"]) : null);
+
+        // ---- docs/GAME_INTERNALS.md "Secondary conduit ports" ----
+        // Ports declared through ISecondaryInput / ISecondaryOutput. The first six buildings
+        // exported no conduit ports at all until the interfaces were read directly.
+        const string C = "conduit ports";
+        r.On(C, "HabitatModuleSmall", "gas and liquid in on the left, out on the right", b =>
+            ConduitPortsAre(b, "GasInput(-1,0)", "GasOutput(1,0)", "LiquidInput(-1,1)", "LiquidOutput(1,1)"));
+        r.On(C, "HabitatModuleMedium", "gas and liquid in on the left, out on the right", b =>
+            ConduitPortsAre(b, "GasInput(-2,0)", "GasOutput(2,0)", "LiquidInput(-2,3)", "LiquidOutput(2,3)"));
+        r.On(C, "RocketInteriorGasInputPort", "one gas input", b => ConduitPortsAre(b, "GasInput(0,0)"));
+        r.On(C, "RocketInteriorGasOutputPort", "one gas output", b => ConduitPortsAre(b, "GasOutput(0,0)"));
+        r.On(C, "RocketInteriorLiquidInputPort", "one liquid input", b => ConduitPortsAre(b, "LiquidInput(0,0)"));
+        r.On(C, "RocketInteriorLiquidOutputPort", "one liquid output", b => ConduitPortsAre(b, "LiquidOutput(0,0)"));
+        r.On(C, "WarpConduitSender", "gas, liquid and solid inputs", b =>
+            ConduitPortsAre(b, "GasInput(0,1)", "LiquidInput(1,1)", "SolidInput(2,1)"));
+        r.On(C, "WarpConduitReceiver", "gas, liquid and solid outputs, none secondary", b =>
+            ConduitPortsAre(b, "GasOutput(-1,1)", "LiquidOutput(0,1)", "SolidOutput(1,1)"));
+        r.On(C, "RailGun", "solid, liquid and gas inputs", b =>
+            ConduitPortsAre(b, "SolidInput(-1,0)", "LiquidInput(0,0)", "GasInput(1,0)"));
+        r.On(C, "RailGunPayloadOpener", "solid, liquid and gas outputs", b =>
+            ConduitPortsAre(b, "SolidOutput(-1,0)", "LiquidOutput(0,0)", "GasOutput(1,0)"));
+        r.On(C, "JetSuitLocker", "oxygen input plus the fuel input above it", b =>
+            ConduitPortsAre(b, "GasInput(0,0)", "LiquidInput(0,1)"));
+        r.On(C, "GasConduitPreferentialFlow", "its second port is an input", b =>
+            ConduitPortsAre(b, "GasInput(0,0)", "GasInput(0,1)*", "GasOutput(1,0)"));
+        r.On(C, "LiquidConduitOverflow", "its second port is an output", b =>
+            ConduitPortsAre(b, "LiquidInput(0,0)", "LiquidOutput(1,0)", "LiquidOutput(1,1)*"));
+        r.On(C, "GasFilter", "filtered output is secondary", b =>
+            ConduitPortsAre(b, "GasInput(-1,0)", "GasOutput(1,0)", "GasOutput(0,0)*"));
 
         // ---- docs/EXPORT_SCHEMA.md "Replacement fields" ----
         const string P = "replacement";

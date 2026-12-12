@@ -324,7 +324,7 @@ Spot checks (run by `tools/Test-Export.ps1`; layers by name through `objectLayer
 {
   "offset": { "x": 0, "y": 0 },   // cell offset from the building's origin cell (pre-rotation; see GAME_INTERNALS.md "Offset conventions")
   "type": "GasInput",             // ConnectionType enum name (string)
-  "isSecondary": false            // true for secondary/filtered ports (e.g. ElementFilter outputs)
+  "isSecondary": false            // true for a second port of the same type (e.g. ElementFilter's filtered output)
 }
 ```
 
