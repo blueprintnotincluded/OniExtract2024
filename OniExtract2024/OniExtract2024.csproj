@@ -103,12 +103,19 @@
     <Compile Include="AreaOfEffectBuilder.cs" />
     <Compile Include="model\OutAreaOfEffect.cs" />
     <Compile Include="RocketModuleBuilder.cs" />
+    <Compile Include="BlueprintDataKeyDetector.cs" />
     <Compile Include="BuildingSettingsBuilder.cs" />
     <Compile Include="model\OutAttachPoint.cs" />
     <Compile Include="model\OutRocketModulePerformance.cs" />
     <Compile Include="model\OutDoor.cs" />
     <Compile Include="model\OutValve.cs" />
     <Compile Include="model\OutLimitValve.cs" />
+    <Compile Include="model\OutActivationRange.cs" />
+    <Compile Include="model\OutFilterable.cs" />
+    <Compile Include="model\OutSpaceHeater.cs" />
+    <Compile Include="model\OutSuitLocker.cs" />
+    <Compile Include="model\OutThresholdSwitch.cs" />
+    <Compile Include="model\OutTurboMode.cs" />
     <Compile Include="model\OutUserControlledCapacity.cs" />
     <Compile Include="ExportEntity.cs" />
     <Compile Include="ExportGameData.cs" />
@@ -192,6 +199,7 @@
     <Compile Include="Patches.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="utils\AnimTool.cs" />
+    <Compile Include="utils\StringKeyIndex.cs" />
     <Compile Include="building\BuildingSpawnFilter.cs" />
     <Compile Include="building\ModSourceTracker.cs" />
     <Compile Include="model\OutModInfo.cs" />

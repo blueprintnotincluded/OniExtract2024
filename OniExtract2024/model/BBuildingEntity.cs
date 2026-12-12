@@ -207,6 +207,29 @@ namespace OniExtract2024
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public OutUserControlledCapacity userControlledCapacity = null;
 
+        // Blueprints Expanded (BlueprintsV2) buildingData keys this building can carry, sorted
+        // ordinally: game keys whose handler would find data on it (BlueprintDataKeys in Core,
+        // copied from each handler's carrier test) and keys other mods register
+        // ("<Assembly>_<Type>"). Prioritizable and UserNameable are left out (see prioritizable
+        // and userNameable). Omitted when empty. Filled by BlueprintDataKeyDetector.
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public List<string> blueprintDataKeys = null;
+        // Facts behind individual keys, each omitted when the key does not apply:
+        // ITurboModeControl, SuitLocker, IThresholdSwitch, Filterable, SpaceHeater and
+        // IActivationRangeTarget. TreeFilterable's are on treeFilterable above.
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public OutTurboMode turboMode = null;
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public OutSuitLocker suitLocker = null;
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public OutThresholdSwitch thresholdSwitch = null;
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public OutFilterable filterable = null;
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public OutSpaceHeater spaceHeater = null;
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public OutActivationRange activationRange = null;
+
         public BBuildingEntity(string name, KPrefabID kPrefabID)
         {
             this.name = name;

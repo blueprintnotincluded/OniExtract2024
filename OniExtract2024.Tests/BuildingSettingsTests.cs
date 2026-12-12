@@ -88,5 +88,118 @@ namespace OniExtract2024.Tests
             [JsonConverter(typeof(Newtonsoft.Json.Converters.StringEnumConverter))]
             public ConduitType conduitType;
         }
+
+        // ---- Blueprints Expanded keys and the facts behind them ----
+
+        // Mirrors the attributes on BBuildingEntity's blueprint-settings fields exactly.
+        private class BlueprintProbe
+        {
+            [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+            public System.Collections.Generic.List<string> blueprintDataKeys = null;
+            [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+            public OutTurboMode turboMode = null;
+            [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+            public OutSuitLocker suitLocker = null;
+            [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+            public OutThresholdSwitch thresholdSwitch = null;
+            [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+            public OutFilterable filterable = null;
+            [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+            public OutSpaceHeater spaceHeater = null;
+            [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+            public OutActivationRange activationRange = null;
+        }
+
+        private static JObject Serialize(object o)
+        {
+            return JObject.Parse(JsonConvert.SerializeObject(o, BaseExport.BuildSerializerSettings()));
+        }
+
+        [Fact]
+        public void BlueprintFields_AreOmittedWhenAbsent()
+        {
+            Assert.Empty(Serialize(new BlueprintProbe()).Properties());
+        }
+
+        [Fact]
+        public void BlueprintDataKeys_IsAPlainStringArray()
+        {
+            var j = Serialize(new BlueprintProbe { blueprintDataKeys = BlueprintDataKeys.ForExport(new[] { "TreeFilterable", "BuildingFacade" }) });
+            Assert.Equal(new[] { "BuildingFacade", "TreeFilterable" }, j["blueprintDataKeys"].Values<string>().ToArray());
+        }
+
+        [Fact]
+        public void TurboMode_Tepidizer_HasHeatAndNoEffects()
+        {
+            var j = Serialize(new BlueprintProbe
+            {
+                turboMode = new OutTurboMode
+                {
+                    source = "SpaceHeater", defaultOn = false, powerWatts = 960f, turboPowerWatts = 4000f,
+                    heatKDTUPerSecond = 975.36f, turboHeatKDTUPerSecond = 4064f, temperatureLimitKelvin = 358.15f,
+                    turboAnims = { "working_loop_turbo" },
+                },
+            });
+            var t = (JObject)j["turboMode"];
+            Assert.Equal(4000f, t["turboPowerWatts"].Value<float>());
+            Assert.Equal(358.15f, t["temperatureLimitKelvin"].Value<float>());
+            Assert.Null(t["effectId"]);
+            Assert.Null(t["turboEffectMinRideFraction"]);
+            Assert.Equal("STRINGS.UI.UISIDESCREENS.TURBOMODE_SIDE_SCREEN.LABEL", t["toggleLabelKey"].Value<string>());
+        }
+
+        [Fact]
+        public void TurboMode_Centrifuge_HasEffectsAndNoHeat()
+        {
+            var j = Serialize(new BlueprintProbe
+            {
+                turboMode = new OutTurboMode
+                {
+                    source = "AstronautTrainingCenter", powerWatts = 1200f, turboPowerWatts = 2400f,
+                    effectId = "AstronautTrainingCenter",
+                    effectModifiers = new System.Collections.Generic.List<OutEffectModifier> { new OutEffectModifier { attributeId = "QualityOfLife", value = 5f } },
+                    turboEffectId = "AstronautTrainingCenterTurbo", turboEffectMinRideFraction = 0.5f,
+                },
+            });
+            var t = (JObject)j["turboMode"];
+            Assert.Null(t["heatKDTUPerSecond"]);
+            Assert.Null(t["temperatureLimitKelvin"]);
+            Assert.Equal("QualityOfLife", t["effectModifiers"][0]["attributeId"].Value<string>());
+            Assert.Equal(0.5f, t["turboEffectMinRideFraction"].Value<float>());
+        }
+
+        [Fact]
+        public void SuitLocker_WaitingForSuitTrue_IsDeliverSuit()
+        {
+            var j = Serialize(new BlueprintProbe { suitLocker = new OutSuitLocker() });
+            var options = (JArray)j["suitLocker"]["options"];
+            Assert.Equal(2, options.Count);
+            var deliver = options.Single(o => o["isWaitingForSuit"].Value<bool>());
+            Assert.Equal("STRINGS.UI.UISIDESCREENS.SUIT_SIDE_SCREEN.CONFIG_REQUEST_SUIT", deliver["labelKey"].Value<string>());
+            var leave = options.Single(o => !o["isWaitingForSuit"].Value<bool>());
+            Assert.Equal("STRINGS.UI.UISIDESCREENS.SUIT_SIDE_SCREEN.CONFIG_NO_SUIT", leave["labelKey"].Value<string>());
+            Assert.False(j["suitLocker"]["defaultIsWaitingForSuit"].Value<bool>());
+        }
+
+        [Fact]
+        public void Filterable_AndThresholdLayout_SerializeAsEnumNames()
+        {
+            var j = Serialize(new BlueprintProbe
+            {
+                filterable = new OutFilterable { elementState = Filterable.ElementState.Solid, defaultSelectedTag = "Void" },
+                thresholdSwitch = new OutThresholdSwitch { source = "LogicTemperatureSensor", storedUnit = "kelvin", layoutType = ThresholdScreenLayoutType.SliderBar },
+            });
+            Assert.Equal("Solid", j["filterable"]["elementState"].Value<string>());
+            Assert.Equal("SliderBar", j["thresholdSwitch"]["layoutType"].Value<string>());
+            Assert.Null(j["thresholdSwitch"]["titleKey"]);
+        }
+
+        [Fact]
+        public void SpaceHeater_OmitsTargetTemperatureWhenItHasNone()
+        {
+            var j = Serialize(new BlueprintProbe { spaceHeater = new OutSpaceHeater { minPowerWatts = 960f, maxPowerWatts = 4000f } });
+            Assert.Null(j["spaceHeater"]["targetTemperatureKelvin"]);
+            Assert.Equal("STRINGS.UI.UISIDESCREENS.SPACEHEATERSIDESCREEN.TITLE", j["spaceHeater"]["sliderTitleKey"].Value<string>());
+        }
     }
 }
