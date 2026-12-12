@@ -175,6 +175,10 @@ All buildable structures, the build menu hierarchy, and room/skill mappings.
   "conduitConsumer": null,
   "conduitDispenser": null,
   "plantablePlot": null,
+  "receptacle": {               // OutReceptacle — farm tiles, planters, pots, incubators, pedestals; OMITTED when absent. See "Receptacles" below
+    "type": "PlantablePlot", "depositTags": ["CropSeed", "WaterSeed"], "direction": "Top", "rotatable": true,
+    "acceptedEntities": ["BasicSingleHarvestPlantSeed", "..."]
+  },
   "elementConverters": [],
   "elementConsumers": [],
   "passiveElementConsumers": [],
@@ -413,6 +417,40 @@ slider); `SpaceHeater` carries `SpaceHeater` with a slider and no `ITurboModeCon
 a 0–100 range with label keys; `Generator` and `ManualGenerator` carry `EnergyGenerator`,
 `MethaneGenerator` does not; `Door` carries `Door` and `AccessControl`; with the Shape Projector
 mod, `SP_PlanShapeProjector` carries `ShapeProjector_ShapeProjectorLogic`.
+**Receptacles**: `receptacle` describes a building's `SingleEntityReceptacle`, the slot a
+blueprint fills through `SingleEntityReceptacle.requestedEntityTag`: farm tiles, planter boxes,
+hydroponic tiles, flower pots, the incubator, pedestals and shelves, and modded planters such as
+Natural Construction's. All read from the `BuildingComplete` prefab.
+
+- `type`: the receptacle class (`PlantablePlot`, `EggIncubator`, `OrnamentReceptacle`, ...).
+- `depositTags`: `possibleDepositObjectTags`; an entity needs one to be offered at all.
+- `direction`: the `ReceptacleDirection` on an unrotated building. `rotatable`: true when the
+  building can be rotated or flipped, and then the game skips the direction test, because a farm
+  tile's direction turns with it. The test (`SingleEntityReceptacle.IsValidEntity`) accepts an
+  entity when the receptacle's direction is `Any`, or it is rotatable, or the entity has no
+  direction (eggs), or the entity's `direction` (a seed's `plantableSeed.direction`) matches.
+- `requiredTag`: a tag every accepted entity must carry, added by the receptacle only when it
+  spawns, so copied rather than read (`OrnamentReceptacle`: `PedestalDisplayable`, direction
+  `Any`; `ReceptacleRules` in Core).
+- `plantedWild` (Natural Construction, omitted when false): a plant planted here is set free as a
+  wild plant and the planter turns back into natural tile (`MakePlantedPlantWild`).
+- `acceptedEntities`: every prefab id the receptacle's side screen offers, sorted. It is worked
+  out the way `ReceptacleSideScreen` builds its list: each prefab with a deposit tag that
+  implements `IHasSortOrder`, suits the active DLC, carries `requiredTag`, passes the direction
+  test above, and passes every extra filter the building's config added (farm tiles refuse large
+  and backwall seeds, the wide farm tile takes only large seeds). Those filters are code, and
+  they are run as they are rather than described. Entities the save has not discovered are
+  included: the side screen hides those per save.
+
+Spot checks (Test-Export, "receptacles"): `FarmTile` takes crop and water seeds, is rotatable,
+and accepts the Mealwood, Waterweed and Pincha Pepper seeds (`BasicSingleHarvestPlantSeed`,
+`KelpPlantSeed`, `SpiceVineSeed`) but not the Plankton Coral or Dew Palm seeds; `PlanterBox`
+accepts the Mealwood seed but not Waterweed (a water seed) or Pincha Pepper (it hangs);
+`WideFarmTile` accepts `DewPalmSeed` only among those; `LargeBackwallFarm` accepts
+`PlanktonCoralSeed` and `UrchinPlantSeed`; `EggIncubator` accepts `HatchEgg`; `ItemPedestal` is an
+`OrnamentReceptacle` with direction `Any` and `requiredTag` `PedestalDisplayable`; the three
+`NC_NaturalPlanter*` buildings have `plantedWild`; every seed in `items.json` has a
+`plantableSeed.plantId` that is an `entities.json` plant; `SpiceVineSeed` is planted `Bottom`.
 
 **Replacement fields**: the `BuildingDef` data behind the game queuing a *replacement* when a
 building is placed on an occupied cell. They are copied as they are; the matching is the
@@ -897,7 +935,21 @@ Pickupable items: eggs, plant seeds, and equipment suits.
 
 ### seeds entry
 
-Same shape as eggs but without `incubatorMonitorDef`; `kBoxCollider2D` may be null.
+Same shape as eggs but without `incubatorMonitorDef`; `kBoxCollider2D` may be null. Also:
+
+```jsonc
+"plantableSeed": {                 // PlantableSeed; omitted on a seed without one
+  "plantId": "SpiceVine",          // the plant it grows into: an entities.json prefab id
+  "previewId": "SpiceVine_preview",
+  "direction": "Bottom",           // ReceptacleDirection: Top (grows up), Bottom (hangs), Side
+  "replantGroundTag": null,        // omitted unless self-planting needs that element under it
+  "requireBackWallPlantable": false
+}
+```
+
+A blueprint's `SingleEntityReceptacle.requestedEntityTag` is a seed (or egg, or pedestal item)
+prefab id; `plantId` turns a seed into the plant to draw. Before this field the seed's
+`PlantableSeed` was dropped from the JSON altogether.
 
 ### equipments entry
 

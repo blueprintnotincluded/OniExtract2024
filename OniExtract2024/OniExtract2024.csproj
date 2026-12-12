@@ -98,6 +98,7 @@
     <Compile Include="ExportItem.cs" />
     <Compile Include="ExportRecipe.cs" />
     <Compile Include="ExportShapeProjector.cs" />
+    <Compile Include="ReceptacleBuilder.cs" />
     <Compile Include="ExportElement.cs" />
     <Compile Include="ExportDb.cs" />
     <Compile Include="ExportBuilding.cs" />
@@ -163,6 +164,8 @@
     <Compile Include="model\OutOutputElement.cs" />
     <Compile Include="model\OutPassiveElementConsumer.cs" />
     <Compile Include="model\OutPlantablePlot.cs" />
+    <Compile Include="model\OutPlantableSeed.cs" />
+    <Compile Include="model\OutReceptacle.cs" />
     <Compile Include="model\BVector2.cs" />
     <Compile Include="model\OutBlightVulnerable.cs" />
     <Compile Include="model\OutComet.cs" />

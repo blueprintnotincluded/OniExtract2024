@@ -66,9 +66,9 @@ public class ExportItem : BaseExport
             bEntity.primaryElement = new OutPrimaryElement(primaryElement);
         }
         PlantableSeed plantableSeed = gameObject.GetComponent<PlantableSeed>();
-        if (primaryElement != null)
+        if (plantableSeed != null)
         {
-            bEntity.plantableSeed = plantableSeed;
+            bEntity.plantableSeed = new OutPlantableSeed(plantableSeed);
         }
         MutantPlant mutantPlant = gameObject.GetComponent<MutantPlant>();
         if (mutantPlant != null)

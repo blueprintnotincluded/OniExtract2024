@@ -1459,6 +1459,7 @@ public static class OniExportCheck
 
         CheckBlueprintSettings(r);
         CheckShapeProjector(r, exportDir);
+        CheckReceptacles(r, exportDir);
 
         return r.Out;
     }
@@ -1742,6 +1743,94 @@ public static class OniExportCheck
         var c = FindFixture(cases, shape, origin, w, h, rotation, thick);
         var a = c == null ? null : c["cells"] as JArray;
         r.Add("shape projector", name, a != null && a.Count == count, a == null ? "no such fixture" : a.Count + " cells");
+    }
+
+    // What farm tiles, planters, incubators and pedestals accept (receptacle), and the plant
+    // each seed grows into (items.json seeds[].plantableSeed).
+    static void CheckReceptacles(Run r, string exportDir)
+    {
+        const string G = "receptacles";
+        var unsorted = new List<string>();
+        var plotWithout = new List<string>();
+        foreach (var kv in r.ByName)
+        {
+            var rec = kv.Value["receptacle"] as JObject;
+            if (kv.Value["plantablePlot"] is JObject && rec == null) plotWithout.Add(kv.Key);
+            if (rec == null) continue;
+            var ids = ((rec["acceptedEntities"] as JArray) ?? new JArray()).Select(x => Str(x)).ToList();
+            if (ids.Any(x => x == null) || !ids.SequenceEqual(ids.Distinct().OrderBy(x => x, StringComparer.Ordinal))) unsorted.Add(kv.Key);
+        }
+        r.Add("invariant", "every plantablePlot building has a receptacle", plotWithout.Count == 0, Sample(plotWithout));
+        r.Add("invariant", "receptacle.acceptedEntities are distinct and in ordinal order", unsorted.Count == 0, Sample(unsorted));
+
+        r.On(G, "FarmTile", "crop and water seeds, rotatable, no backwall or large seeds", b => ReceptacleIs(b, "PlantablePlot",
+            new[] { "CropSeed", "WaterSeed" }, "BasicSingleHarvestPlantSeed KelpPlantSeed SpiceVineSeed", "PlanktonCoralSeed DewPalmSeed", true));
+        r.On(G, "PlanterBox", "crop seeds that grow up", b => ReceptacleIs(b, "PlantablePlot",
+            new[] { "CropSeed" }, "BasicSingleHarvestPlantSeed", "KelpPlantSeed SpiceVineSeed", false));
+        r.On(G, "WideFarmTile", "large seeds only", b => ReceptacleIs(b, "PlantablePlot",
+            null, "DewPalmSeed", "BasicSingleHarvestPlantSeed", false));
+        r.On(G, "LargeBackwallFarm", "backwall seeds", b => ReceptacleIs(b, "PlantablePlot",
+            null, "PlanktonCoralSeed UrchinPlantSeed", "BasicSingleHarvestPlantSeed", false));
+        r.On(G, "EggIncubator", "eggs", b => ReceptacleIs(b, "EggIncubator", new[] { "Egg" }, "HatchEgg", "BasicSingleHarvestPlantSeed", null));
+        r.On(G, "ItemPedestal", "any direction, pedestal-displayable only", b =>
+        {
+            var rec = b["receptacle"] as JObject;
+            if (rec == null) return "no receptacle";
+            if (Str(rec["direction"]) != "Any" || Str(rec["requiredTag"]) != "PedestalDisplayable")
+                return "direction " + Short(rec["direction"]) + ", requiredTag " + Short(rec["requiredTag"]);
+            return ReceptacleIs(b, "OrnamentReceptacle", null, "BasicSingleHarvestPlantSeed HatchEgg", "", null);
+        });
+        r.On(G, "FarmTile", "plants stay tame", b => IsTrue(b["receptacle"] == null ? null : b["receptacle"]["plantedWild"]) ? "plantedWild is true" : null);
+        foreach (string nc in new[] { "NC_NaturalPlanter", "NC_NaturalPlanterWide", "NC_NaturalPlanterBackwall" })
+            r.On(G, nc, "plants grow wild", b => IsTrue(b["receptacle"] == null ? null : b["receptacle"]["plantedWild"]) ? null : "receptacle is " + Short(b["receptacle"]));
+
+        string itemsPath = Path.Combine(exportDir, "database", "items.json");
+        var items = File.Exists(itemsPath) ? Load(itemsPath) as JObject : null;
+        var seeds = items == null ? new List<JObject>() : ((items["seeds"] as JArray) ?? new JArray()).OfType<JObject>().ToList();
+        var noPlant = new List<string>();
+        foreach (var s in seeds)
+        {
+            var ps = s["plantableSeed"] as JObject;
+            string plant = ps == null ? null : Str(ps["plantId"]);
+            if (plant == null || (r.Plants.Count > 0 && !r.Plants.ContainsKey(plant))) noPlant.Add(Str(s["name"]) + " -> " + (plant ?? "<none>"));
+        }
+        r.Add("invariant", "every seed names its plant, an entities.json plant", seeds.Count > 0 && noPlant.Count == 0,
+            seeds.Count == 0 ? "no seeds in items.json" : Sample(noPlant));
+        SeedIs(r, seeds, "BasicSingleHarvestPlantSeed", "BasicSingleHarvestPlant", "Top");
+        SeedIs(r, seeds, "SpiceVineSeed", "SpiceVine", "Bottom");
+    }
+
+    // depositTags (null: not checked), the class, prefabs that must and must not be accepted
+    // (space-separated), and whether it is rotatable (null: not checked).
+    static string ReceptacleIs(JObject b, string type, string[] depositTags, string accepts, string rejects, bool? rotatable)
+    {
+        var rec = b["receptacle"] as JObject;
+        if (rec == null) return "no receptacle";
+        if (Str(rec["type"]) != type) return "type is " + Short(rec["type"]) + ", expected " + type;
+        var tags = ((rec["depositTags"] as JArray) ?? new JArray()).Select(x => Str(x)).ToList();
+        if (depositTags != null && !tags.SequenceEqual(depositTags)) return "depositTags are " + Short(rec["depositTags"]);
+        if (rotatable.HasValue && IsTrue(rec["rotatable"]) != rotatable.Value) return "rotatable is " + Short(rec["rotatable"]);
+        var ids = ((rec["acceptedEntities"] as JArray) ?? new JArray()).Select(x => Str(x)).ToList();
+        var missing = accepts.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Where(x => !ids.Contains(x)).ToList();
+        var extra = rejects.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Where(x => ids.Contains(x)).ToList();
+        if (missing.Count > 0) return "does not accept " + string.Join(", ", missing);
+        if (extra.Count > 0) return "accepts " + string.Join(", ", extra);
+        return null;
+    }
+
+    static void SeedIs(Run r, List<JObject> seeds, string seed, string plant, string direction)
+    {
+        var s = seeds.FirstOrDefault(x => Str(x["name"]) == seed);
+        var ps = s == null ? null : s["plantableSeed"] as JObject;
+        string problem = s == null ? null
+            : ps == null ? "no plantableSeed"
+            : Str(ps["plantId"]) != plant ? "plantId is " + Short(ps["plantId"])
+            : Str(ps["direction"]) != direction ? "direction is " + Short(ps["direction"])
+            : null;
+        if (s == null)
+            r.Out.Add(new OniCheck { Group = "receptacles", Name = seed + " grows " + plant, Status = "SKIP", Detail = "not in items.json" });
+        else
+            r.Add("receptacles", seed + " grows " + plant + ", planted " + direction, problem == null, problem);
     }
 }
 '@
