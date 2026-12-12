@@ -220,6 +220,11 @@ Their `ConduitConsumer` / `ConduitDispenser` is no help either: these components
 | `{Gas,Liquid}ConduitOverflow` | `ConduitOverflow` | second output `(1,1)` |
 | `GasFilter` / `LiquidFilter` / `SolidFilter` | `ElementFilter` | filtered output `(0,0)` |
 
+**Expected warning.** `WarpConduitReceiverConfig` also adds a bare `ConduitSecondaryOutput`
+whose `portInfo` is never set, so each export logs three `OniExtract: WarpConduitReceiverComplete
+secondary … port not read` lines to `Player.log`. The receiver's real ports come from the
+`WarpConduitReceiver` component and are exported; the warning is the empty component.
+
 `tools/Test-Export.ps1` checks each row. `isSecondary` is `true` only when the building also has
 a primary port of the same type, which is when the game draws the port in its alternate colour;
 the first eight rows have no such port, so theirs are `false`.
