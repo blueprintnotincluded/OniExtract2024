@@ -35,6 +35,16 @@ namespace OniExtract2024.Tests
 
         public void Dispose() { pe.Dispose(); }
 
+        // BlueprintDataKeyDetector resolves the table through typeof(Game).Assembly. It used
+        // typeof(KMonoBehaviour) once, which is in Assembly-CSharp-firstpass, so every lookup
+        // failed in game while the name checks below still passed.
+        [Fact]
+        public void TheDetectorsAnchorType_IsInAssemblyCSharp()
+        {
+            Assert.True(typesByName.ContainsKey("Game"));
+            Assert.False(typesByName.ContainsKey("KMonoBehaviour"));
+        }
+
         [Fact]
         public void EveryGameCarrierType_ExistsInTheGame()
         {

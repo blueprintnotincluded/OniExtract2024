@@ -181,7 +181,9 @@ namespace OniExtract2024
         private static void EnsureResolved()
         {
             if (carriers != null) return;
-            Assembly game = typeof(KMonoBehaviour).Assembly;
+            // Assembly-CSharp. Not typeof(KMonoBehaviour): that is in Assembly-CSharp-firstpass, where
+            // none of these types are, and every lookup failed in the first in-game run.
+            Assembly game = typeof(Game).Assembly;
 
             var resolved = new List<ResolvedCarrier>();
             foreach (var row in BlueprintDataKeys.Carriers)
