@@ -34,8 +34,9 @@ that used to be done by hand after every in-game run.
          "Replacement fields");
        - the spot checks listed in docs/WEBSITE_ROCKET_MODULES.md section 5,
          docs/AREA_OF_EFFECT.md "Verification checklist", docs/EXPORT_SCHEMA.md
-         "Replacement fields" and docs/GAME_INTERNALS.md "Secondary conduit ports" and
-         "Radbolt ports".
+         "Replacement fields" and "Blueprint settings" (which also prints the carrier count
+         of every blueprintDataKeys key), and docs/GAME_INTERNALS.md "Secondary conduit
+         ports" and "Radbolt ports".
      A spot check naming a building this export does not contain (no Spaced Out, say) is
      reported as skipped, not failed.
 
@@ -1456,7 +1457,163 @@ public static class OniExportCheck
         r.On(A, "ManualGenerator", "no areasOfEffect key", b => Has(b, "areasOfEffect") ? "has areasOfEffect" : null);
         r.On(A, "WaterTrap", "no operationRange", b => Area(b, "operationRange") != null ? "has an operationRange" : null);
 
+        CheckBlueprintSettings(r);
+
         return r.Out;
+    }
+
+    // ---- docs/EXPORT_SCHEMA.md "Blueprint settings" ----
+    // blueprintDataKeys and the per-key objects. The carrier counts are printed (not checked)
+    // so they can be compared with the website's own tables.
+    static readonly string[] ExcludedBlueprintKeys = { "Prioritizable", "UserNameable" };
+    static readonly string[][] KeyedObjects = {
+        new[] { "turboMode", "ITurboModeControl" }, new[] { "suitLocker", "SuitLocker" },
+        new[] { "thresholdSwitch", "IThresholdSwitch" }, new[] { "filterable", "Filterable" },
+        new[] { "spaceHeater", "SpaceHeater" }, new[] { "activationRange", "IActivationRangeTarget" } };
+
+    static List<string> BlueprintKeys(JObject b)
+    {
+        var a = b["blueprintDataKeys"] as JArray;
+        return a == null ? new List<string>() : a.Select(t => Str(t)).ToList();
+    }
+
+    static string KeysInclude(JObject b, params string[] keys)
+    {
+        var have = BlueprintKeys(b);
+        var missing = keys.Where(k => !have.Contains(k)).ToList();
+        return missing.Count == 0 ? null : "blueprintDataKeys " + Short(b["blueprintDataKeys"]) + " lacks " + string.Join(", ", missing);
+    }
+
+    static string KeysExclude(JObject b, params string[] keys)
+    {
+        var have = BlueprintKeys(b);
+        var present = keys.Where(k => have.Contains(k)).ToList();
+        return present.Count == 0 ? null : "blueprintDataKeys has " + string.Join(", ", present);
+    }
+
+    static string FirstProblem(params string[] problems)
+    {
+        return problems.FirstOrDefault(p => p != null);
+    }
+
+    static void CheckBlueprintSettings(Run r)
+    {
+        const string B = "blueprint settings";
+        var unsorted = new List<string>();
+        var excluded = new List<string>();
+        var objectWithoutKey = new List<string>();
+        var keyWithoutObject = new List<string>();
+        var notObject = new List<string>();
+        var counts = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        foreach (var kv in r.ByName)
+        {
+            JObject b = kv.Value;
+            if (Has(b, "blueprintDataKeys"))
+            {
+                var keys = BlueprintKeys(b);
+                var sorted = keys.Distinct().OrderBy(k => k, StringComparer.Ordinal).ToList();
+                if (keys.Count == 0 || keys.Any(k => k == null) || !keys.SequenceEqual(sorted)) unsorted.Add(kv.Key);
+                if (keys.Any(k => ExcludedBlueprintKeys.Contains(k))) excluded.Add(kv.Key);
+                foreach (string k in keys.Where(k => k != null))
+                {
+                    int n;
+                    counts.TryGetValue(k, out n);
+                    counts[k] = n + 1;
+                }
+            }
+            var have = BlueprintKeys(b);
+            foreach (var pair in KeyedObjects)
+            {
+                // A present field must be an object: null or a scalar is not the facts behind a key.
+                bool hasObject = b[pair[0]] is JObject;
+                if (Has(b, pair[0]) && !hasObject) notObject.Add(kv.Key + "." + pair[0] + " = " + Short(b[pair[0]]));
+                bool hasKey = have.Contains(pair[1]);
+                if (hasObject && !hasKey) objectWithoutKey.Add(kv.Key + "." + pair[0]);
+                if (hasKey && !hasObject) keyWithoutObject.Add(kv.Key + "." + pair[0]);
+            }
+        }
+        r.Add(B, "blueprintDataKeys is non-empty, distinct and in ordinal order", unsorted.Count == 0, Sample(unsorted));
+        r.Add(B, "blueprintDataKeys never lists Prioritizable or UserNameable", excluded.Count == 0, Sample(excluded));
+        r.Add(B, "turboMode/suitLocker/thresholdSwitch/filterable/spaceHeater/activationRange are objects when present", notObject.Count == 0, Sample(notObject));
+        r.Add(B, "every turboMode/suitLocker/thresholdSwitch/filterable/spaceHeater/activationRange has its key", objectWithoutKey.Count == 0, Sample(objectWithoutKey));
+        r.Add(B, "every ITurboModeControl/SuitLocker/IThresholdSwitch/Filterable/SpaceHeater/IActivationRangeTarget key has its object", keyWithoutObject.Count == 0, Sample(keyWithoutObject));
+        r.Out.Add(new OniCheck { Group = "info", Name = "blueprintDataKeys carriers per key", Status = "PASS",
+            Detail = string.Join(", ", counts.Select(c => c.Key + " " + c.Value)) });
+
+        r.On(B, "GasFilter", "Filterable, phase Gas", b =>
+            FirstProblem(KeysInclude(b, "Filterable"), Str(b["filterable"] == null ? null : b["filterable"]["elementState"]) == "Gas" ? null : "filterable is " + Short(b["filterable"])));
+        r.On(B, "LiquidFilter", "Filterable, phase Liquid", b =>
+            FirstProblem(KeysInclude(b, "Filterable"), Str(b["filterable"] == null ? null : b["filterable"]["elementState"]) == "Liquid" ? null : "filterable is " + Short(b["filterable"])));
+        r.On(B, "SolidFilter", "Filterable, phase Solid", b =>
+            FirstProblem(KeysInclude(b, "Filterable"), Str(b["filterable"] == null ? null : b["filterable"]["elementState"]) == "Solid" ? null : "filterable is " + Short(b["filterable"])));
+        r.On(B, "DevPumpGas", "Filterable, phase Gas (from DevPump.elementState)", b =>
+            Str(b["filterable"] == null ? null : b["filterable"]["elementState"]) == "Gas" ? null : "filterable is " + Short(b["filterable"]));
+        r.On(B, "LogicTimerSensor", "LogicTimerSensor", b => KeysInclude(b, "LogicTimerSensor"));
+        r.On(B, "AstronautTrainingCenter", "ITurboModeControl, 1200 W -> 2400 W, turbo effect at half the ride", b =>
+        {
+            var t = b["turboMode"];
+            string p = KeysInclude(b, "ITurboModeControl");
+            if (p != null) return p;
+            if (t == null || Str(t["source"]) != "AstronautTrainingCenter") return "turboMode is " + Short(t);
+            if (!Near((double)t["powerWatts"], 1200) || !Near((double)t["turboPowerWatts"], 2400)) return "turboMode power is " + Short(t);
+            return Str(t["turboEffectId"]) == "AstronautTrainingCenterTurbo" && Near((double)t["turboEffectMinRideFraction"], 0.5) ? null : "turboMode effects are " + Short(t);
+        });
+        r.On(B, "LiquidHeater", "ITurboModeControl and SpaceHeater, 960 W -> 4000 W, no slider", b =>
+        {
+            var t = b["turboMode"];
+            var h = b["spaceHeater"];
+            string p = KeysInclude(b, "ITurboModeControl", "SpaceHeater");
+            if (p != null) return p;
+            if (t == null || Str(t["source"]) != "SpaceHeater" || !Near((double)t["powerWatts"], 960) || !Near((double)t["turboPowerWatts"], 4000))
+                return "turboMode is " + Short(t);
+            if (IsTrue(t["defaultOn"])) return "turboMode.defaultOn is true";
+            return h != null && h["sliderShown"] != null && !(bool)h["sliderShown"] ? null : "spaceHeater is " + Short(h);
+        });
+        r.On(B, "SpaceHeater", "SpaceHeater with a slider, no ITurboModeControl", b =>
+        {
+            var h = b["spaceHeater"];
+            return FirstProblem(KeysInclude(b, "SpaceHeater"), KeysExclude(b, "ITurboModeControl"),
+                h != null && IsTrue(h["sliderShown"]) ? null : "spaceHeater is " + Short(h));
+        });
+        r.On(B, "SuitLocker", "SuitLocker holding Atmo_Suit", b =>
+        {
+            var s = b["suitLocker"];
+            return FirstProblem(KeysInclude(b, "SuitLocker"),
+                s != null && ContainsString(s["outfitTags"], "Atmo_Suit") ? null : "suitLocker is " + Short(s));
+        });
+        r.On(B, "StorageTile", "StorageTile, without TreeFilterable or IUserControlledCapacity", b =>
+            FirstProblem(KeysInclude(b, "StorageTile"), KeysExclude(b, "TreeFilterable", "IUserControlledCapacity")));
+        r.On(B, "StorageLocker", "TreeFilterable added at spawn, IUserControlledCapacity", b =>
+        {
+            var tf = b["treeFilterable"] as JObject;
+            return FirstProblem(KeysInclude(b, "TreeFilterable", "IUserControlledCapacity"),
+                tf != null && IsTrue(tf["addedAtSpawn"]) && tf["storageFilters"] is JArray ? null : "treeFilterable is " + Short(tf));
+        });
+        r.On(B, "Refrigerator", "TreeFilterable, FoodStorage", b => KeysInclude(b, "TreeFilterable", "FoodStorage"));
+        r.On(B, "GasLogicValve", "no Valve", b => KeysExclude(b, "Valve"));
+        r.On(B, "GasValve", "Valve", b => KeysInclude(b, "Valve"));
+        r.On(B, "LogicTemperatureSensor", "IThresholdSwitch stored in kelvin", b =>
+        {
+            var t = b["thresholdSwitch"];
+            return FirstProblem(KeysInclude(b, "IThresholdSwitch"),
+                t != null && Str(t["storedUnit"]) == "kelvin" && Has((JObject)t, "titleKey") ? null : "thresholdSwitch is " + Short(t));
+        });
+        r.On(B, "LogicCritterCountSensor", "its own key and IThresholdSwitch (count)", b =>
+            FirstProblem(KeysInclude(b, "LogicCritterCountSensor", "IThresholdSwitch"),
+                b["thresholdSwitch"] != null && Str(b["thresholdSwitch"]["storedUnit"]) == "count" ? null : "thresholdSwitch is " + Short(b["thresholdSwitch"])));
+        r.On(B, "BatterySmart", "IActivationRangeTarget 0-100 with label keys", b =>
+        {
+            var a = b["activationRange"];
+            if (a == null) return "no activationRange";
+            if (!Near((double)a["minValue"], 0) || !Near((double)a["maxValue"], 100)) return "activationRange is " + Short(a);
+            return FirstProblem(KeysInclude(b, "IActivationRangeTarget"),
+                Has((JObject)a, "activateLabelKey") && Has((JObject)a, "deactivateLabelKey") ? null : "activationRange has no label keys: " + Short(a));
+        });
+        r.On(B, "Generator", "EnergyGenerator", b => KeysInclude(b, "EnergyGenerator"));
+        r.On(B, "ManualGenerator", "EnergyGenerator (ManualGenerator)", b => KeysInclude(b, "EnergyGenerator"));
+        r.On(B, "MethaneGenerator", "no EnergyGenerator (ignoreBatteryRefillPercent)", b => KeysExclude(b, "EnergyGenerator"));
+        r.On(B, "Door", "Door and AccessControl", b => KeysInclude(b, "Door", "AccessControl"));
+        r.On(B, "SP_PlanShapeProjector", "ShapeProjector_ShapeProjectorLogic (Shape Projector mod)", b => KeysInclude(b, "ShapeProjector_ShapeProjectorLogic"));
     }
 }
 '@

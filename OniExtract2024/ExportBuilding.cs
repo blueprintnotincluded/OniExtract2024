@@ -171,11 +171,7 @@ public class ExportBuilding : BaseExport
         {
             bBuild.cargoBayCluster = new OutCargoBayCluster(cargoBayCluster);
         }
-        TreeFilterable treeFilterable = go.GetComponent<TreeFilterable>();
-        if (treeFilterable != null)
-        {
-            bBuild.treeFilterable = new OutTreeFilterable(treeFilterable);
-        }
+        bBuild.treeFilterable = BuildingSettingsBuilder.BuildTreeFilterable(go);
         Workable[] workableComponents = go.GetComponents<Workable>();
         var derivedWorkables = workableComponents.Where(component => component.GetType() != typeof(Workable) && component.GetType().IsSubclassOf(typeof(Workable)));
         foreach (var workable in derivedWorkables)

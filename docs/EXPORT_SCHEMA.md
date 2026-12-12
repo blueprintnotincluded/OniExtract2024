@@ -202,9 +202,48 @@ All buildable structures, the build menu hierarchy, and room/skill mappings.
   "valve": { "conduitType": "Liquid", "maxFlow": 10.0 },
   "limitValve": { "conduitType": "Liquid", "maxLimitKg": 500.0, "displayUnitsInsteadOfMass": false },
   "userControlledCapacity": { "minCapacity": 0.0, "maxCapacity": 20000.0, "wholeValues": false,
-                              "units": "kg", "source": "StorageLocker" }
+                              "units": "kg", "source": "StorageLocker" },
+
+  // Blueprint settings (Blueprints Expanded buildingData keys) — ALL OMITTED when they do not
+  // apply. See "Blueprint settings" below.
+  "blueprintDataKeys": ["BuildingEnabledButton", "BuildingFacade", "IUserControlledCapacity",
+                        "Repairable", "TreeFilterable"],   // ordinal order; StorageLocker
+  "turboMode": { "source": "SpaceHeater", "defaultOn": false, "powerWatts": 960.0,
+                 "turboPowerWatts": 4000.0, "heatKDTUPerSecond": 975.36,
+                 "turboHeatKDTUPerSecond": 4064.0, "temperatureLimitKelvin": 358.15,
+                 "turboAnims": ["working_loop_turbo"],
+                 "sideScreenTitleKey": "STRINGS.UI.UISIDESCREENS.TURBOMODE_SIDE_SCREEN.TITLE",
+                 "toggleLabelKey": "...", "toggleTooltipKey": "...", "statusItemNameKey": "..." },
+  "suitLocker": { "outfitTags": ["Atmo_Suit"], "outfitNames": ["Atmo Suit"],
+                  "defaultIsConfigured": false, "defaultIsWaitingForSuit": false,
+                  "options": [ { "isWaitingForSuit": true,
+                                 "labelKey": "STRINGS.UI.UISIDESCREENS.SUIT_SIDE_SCREEN.CONFIG_REQUEST_SUIT",
+                                 "tooltipKey": "...CONFIG_REQUEST_SUIT_TOOLTIP" },
+                               { "isWaitingForSuit": false,
+                                 "labelKey": "STRINGS.UI.UISIDESCREENS.SUIT_SIDE_SCREEN.CONFIG_NO_SUIT",
+                                 "tooltipKey": "...CONFIG_NO_SUIT_TOOLTIP" } ],
+                  "sideScreenTitleKey": "STRINGS.UI.UISIDESCREENS.SUIT_SIDE_SCREEN.TITLE" },
+  "thresholdSwitch": { "source": "LogicTemperatureSensor", "storedUnit": "kelvin",
+                       "rangeMin": 0.0, "rangeMax": 9999.0, "defaultThreshold": 280.0,
+                       "defaultActivateAboveThreshold": false, "layoutType": "SliderBar",
+                       "incrementScale": 1, "titleKey": "STRINGS.UI.UISIDESCREENS.TEMPERATURESWITCHSIDESCREEN.TITLE",
+                       "valueNameKey": "...", "aboveTooltipKey": "...", "belowTooltipKey": "..." },
+  "filterable": { "elementState": "Gas", "defaultSelectedTag": "Void" },
+  "spaceHeater": { "minPowerWatts": 120.0, "maxPowerWatts": 240.0, "defaultPowerWatts": 120.0,
+                   "sliderShown": true, "minHeatKDTUPerSecond": 18.0, "maxHeatKDTUPerSecond": 36.0,
+                   "targetTemperatureKelvin": 343.15,
+                   "sliderTitleKey": "STRINGS.UI.UISIDESCREENS.SPACEHEATERSIDESCREEN.TITLE",
+                   "sliderTooltipKey": "STRINGS.UI.UISIDESCREENS.SPACEHEATERSIDESCREEN.TOOLTIP" },
+  "activationRange": { "source": "BatterySmart", "minValue": 0.0, "maxValue": 100.0,
+                       "wholeNumbers": true, "defaultActivateValue": 100.0, "defaultDeactivateValue": 0.0,
+                       "titleKey": "STRINGS.BUILDINGS.PREFABS.BATTERYSMART.SIDESCREEN_TITLE",
+                       "activateLabelKey": "STRINGS.BUILDINGS.PREFABS.BATTERYSMART.SIDESCREEN_DEACTIVATE",
+                       "deactivateLabelKey": "STRINGS.BUILDINGS.PREFABS.BATTERYSMART.SIDESCREEN_ACTIVATE",
+                       "activateTooltipKey": "...", "deactivateTooltipKey": "..." }
 }
 ```
+
+The numbers in the examples above are illustrative; read the export for the real ones.
 
 **OutAttachPoint shape** (entries of the optional `attachPoints` array):
 
@@ -266,6 +305,112 @@ flow slider (`Valve` component: `GasValve`, `LiquidValve`), not on the shutoffs
 bounds `buildingData.IUserControlledCapacity.UserMaxCapacity` (and `StorageTile` on Storage
 Tiles). `userControlledCapacity.source` names the game component the range came from
 (`StorageLocker`, `Refrigerator`, `FuelTank`, `CargoBayCluster`, ..., or `StorageTile.Def`).
+
+**Blueprint settings**: a blueprint saved by Blueprints Expanded (BlueprintsV2) carries
+per-building settings in `buildingData`, a list of `{ Key, Value }`. `blueprintDataKeys` lists the
+keys a building can carry, so a viewer can offer exactly the settings the game would store.
+For a game component the key is the component or interface name; another mod's key is
+`<AssemblyName>_<TypeName>` (e.g. `ShapeProjector_ShapeProjectorLogic`) unless the mod overrides
+it with a static `Blueprints_ID()`.
+
+- *How a key is matched.* Each key's carrier test is copied from that key's `TryGetData` in
+  BlueprintsV2 7.9.2 (decompiled 2026-12-11) into one table, `BlueprintDataKeys` in
+  `OniExtract2024.Core`. Most handlers look for a component. The exceptions: `StorageTile` and
+  `HEPBattery` are matched by their state-machine `Def`; `ITurboModeControl` by an implementing
+  component or a state machine whose `Instance` implements it; `DecorPackA_MoodLamp` /
+  `Backwalls_Backwall` by component name in Aki's mods. Handlers that skip a building on a
+  config flag are matched with that flag: `EnergyGenerator` needs `ignoreBatteryRefillPercent`
+  false (so the hydrogen, natural gas and petroleum generators lack it) or a `ManualGenerator`;
+  `SpaceHeater` needs `produceHeat`; `TreeFilterable` needs `copySettingsEnabled` (so Storage
+  Tile lacks it); `FlatTagFilterable` needs `currentlyUserAssignable`; `AccessControl` needs
+  `controlEnabled`; `BuildingFacade` needs a facade in `Db.GetBuildingFacades()` made for this
+  prefab (every building has the component). A handler that skips on *runtime* state still
+  counts, because a built building can be in that state: `Prioritizable` at default priority,
+  `AutoDisinfectable` with disinfecting on, `FoodStorage` without spiced-food-only, `Repairable`
+  with repair allowed, and a `Door` of type `Sealed` that has not been unsealed all store
+  nothing until the player changes them.
+- *Components added at spawn.* A building that keeps a `FilteredStorage` gets a
+  `TreeFilterable` when it spawns if its prefab has none. That is the case for the Storage
+  Locker and Smart Storage Locker, the Automatic Dispenser, the Oxygen Mask Station and the solid
+  oxidizer tanks, among others (the export lists them by `addedAtSpawn`). They carry
+  `TreeFilterable`, and `treeFilterable` is emitted for them with `addedAtSpawn: true` and the
+  class defaults.
+- *Left out.* `Prioritizable` (every building has the component; `prioritizable` says whether
+  the completed building keeps a priority) and `UserNameable` (`userNameable`).
+- *Mod keys* are found the way BlueprintsV2 finds them, by reflecting over the loaded
+  assemblies, and do not need BlueprintsV2 loaded. A key is listed on buildings whose prefab
+  has a component of the registering type. A registering type that is not a component is
+  logged (`OniExtract: blueprint key ... is not a component`) and listed nowhere.
+
+The facts behind individual keys, each omitted when the key does not apply. String keys are the
+game's full `STRINGS.*` keys; drop the leading `STRINGS.` to look one up in `po_string.json`
+(the first segment is the namespace dictionary). A key is emitted only under a root `po_string.json`
+exports, so another mod's own strings get no key.
+
+- `turboMode` (`ITurboModeControl`, BlueprintsV2 7.8+, Value `{ IsTurboModeActive }`, always
+  stored). Two implementers in U60, both needing no research or DLC beyond the building's own:
+  - *Liquid Tepidizer* (`LiquidHeater`; `SpaceHeater.IsTurboModeAvailable` is `heatLiquid`, so
+    the Space Heater has no turbo). Turbo **is** the power level: on sets it to `maxPower`, off
+    to `minPower`, and `IsTurboModeActive` is "slider above minimum". On, it draws
+    `turboPowerWatts` instead of `powerWatts`, makes `turboHeatKDTUPerSecond` instead of
+    `heatKDTUPerSecond`, and ignores the 85 °C limit (`temperatureLimitKelvin`): it keeps heating
+    and boils the liquid. It plays `working_loop_turbo` instead of `working_loop`. Because the
+    `SpaceHeater` key stores the same power as `CurrentPowerConsumption`, a blueprint of a
+    Tepidizer carries both keys, and they agree.
+  - *Space Cadet Centrifuge* (`AstronautTrainingCenter`, Spaced Out; on its state machine).
+    Power 1200 W → 2400 W. A ride grants `turboEffectId` (*Turbo Space Racer Ride*) instead of
+    `effectId` when at least `turboEffectMinRideFraction` (0.5) of it ran in turbo; the two
+    differ in their Morale (`QualityOfLife`) modifier, listed in `effectModifiers` /
+    `turboEffectModifiers`. It plays `turbo_working_pre/loop/pst`.
+  - A fresh building has turbo off (`defaultOn`). The side-screen toggle and the status item
+    are labelled by `toggleLabelKey`, `sideScreenTitleKey`, `toggleTooltipKey` and
+    `statusItemNameKey`. Not settled without running the game: nothing; the 1200/2400 W and
+    85 °C values are literals in the game code, copied here.
+- `suitLocker` (`SuitLocker`, 7.8+, Value `{ isConfigured, isWaitingForSuit }`, both always
+  stored). `outfitTags` are the suit prefab ids the dock holds, `outfitNames` their names. A new
+  dock is unconfigured and not waiting. Its side screen first offers two buttons, and either one
+  configures the dock: **Deliver Suit** (`isWaitingForSuit: true`: a Duplicant fetches the
+  nearest unequipped suit) and **Leave Empty** (`false`: the next suited Duplicant passing by
+  docks theirs). `options[]` gives each with its label and tooltip keys. A configured dock
+  then shows "Cancel Request" while waiting.
+- `thresholdSwitch` (`IThresholdSwitch`): `rangeMin`/`rangeMax`, the defaults of a fresh
+  sensor, and `storedUnit`, which is what `Threshold` is stored in: `kelvin` (temperature
+  sensors), `kg` (pressure and weight plate; the gas pressure sensor *displays* grams), `germs`,
+  `lux`, `rads` (per cycle), `radbolts`, `watts` or `count` (critter sensor). The side screen
+  converts for display, so never show the stored number raw. Omitted `storedUnit` means another
+  mod's sensor this export does not know. `layoutType` and `incrementScale` are the side
+  screen's; `titleKey`/`valueNameKey` come from the interface's LocStrings, the tooltip keys
+  are found by their text and omitted when ambiguous.
+- `filterable` (`Filterable`): `elementState` is the phase the element picker offers (`Gas`,
+  `Liquid`, `Solid`), as each config assigns it; for the dev pumps it is their `elementState`,
+  which they copy across only when spawned. `defaultSelectedTag` is a new building's (`Void`).
+- `treeFilterable` (`TreeFilterable`; emitted before this export too): now also
+  `storageFilters`, the tag categories the picker offers (the filter storage's
+  `storageFilters`), `onlyFetchMarkedItems` (a new building's "sweep only" setting) and
+  `allowSettingOnlyFetchMarkedItems`; `addedAtSpawn` as above. A new building accepts nothing
+  (`acceptedTagSet` empty).
+- `spaceHeater` (`SpaceHeater`, Value `{ CurrentPowerConsumption }` in watts): the power range,
+  a new heater's power (the minimum), the heat at each end and the target temperature it stops
+  at. `sliderShown` is false on the Liquid Tepidizer, which is set through turbo mode.
+- `activationRange` (`IActivationRangeTarget`): range, whole-number steps, defaults and label
+  keys. The values are what the interface returns: Smart Battery and Smart Reservoir return
+  their fields swapped (`ActivateValue` is the stored `deactivateValue`) and swap their labels
+  to match, so pair each value with the label key emitted next to it.
+
+Spot checks (run by `tools/Test-Export.ps1`, which also prints how many buildings carry each
+key): `GasFilter` / `LiquidFilter` / `SolidFilter` carry `Filterable` with their phase;
+`DevPumpGas` has phase `Gas`; `LogicTimerSensor` carries `LogicTimerSensor`;
+`AstronautTrainingCenter` carries `ITurboModeControl` with 1200 → 2400 W and the turbo effect at
+half the ride; `LiquidHeater` carries `ITurboModeControl` and `SpaceHeater` (960 → 4000 W, no
+slider); `SpaceHeater` carries `SpaceHeater` with a slider and no `ITurboModeControl`;
+`SuitLocker` holds `Atmo_Suit`; `StorageTile` carries `StorageTile` without `TreeFilterable` or
+`IUserControlledCapacity`; `StorageLocker` carries `TreeFilterable` (added at spawn) and
+`IUserControlledCapacity`; `Refrigerator` carries `TreeFilterable` and `FoodStorage`;
+`GasValve` carries `Valve`, `GasLogicValve` does not; `LogicTemperatureSensor` stores kelvin;
+`LogicCritterCountSensor` carries its own key and `IThresholdSwitch` (count); `BatterySmart` has
+a 0–100 range with label keys; `Generator` and `ManualGenerator` carry `EnergyGenerator`,
+`MethaneGenerator` does not; `Door` carries `Door` and `AccessControl`; with the Shape Projector
+mod, `SP_PlanShapeProjector` carries `ShapeProjector_ShapeProjectorLogic`.
 
 **Replacement fields**: the `BuildingDef` data behind the game queuing a *replacement* when a
 building is placed on an occupied cell. They are copied as they are; the matching is the
