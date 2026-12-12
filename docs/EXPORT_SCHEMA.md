@@ -479,7 +479,8 @@ Natural Construction's. All read from the `BuildingComplete` prefab.
   wild plant and the planter turns back into natural tile (`MakePlantedPlantWild`).
 - `acceptedEntities`: every prefab id the receptacle's side screen offers, sorted. It is worked
   out the way `ReceptacleSideScreen` builds its list: each prefab with a deposit tag that
-  implements `IHasSortOrder`, suits the active DLC, carries `requiredTag`, passes the direction
+  implements `IHasSortOrder`, belongs to an installed DLC (not only the save's: Seakomb is listed
+  for a colony without Prehistoric Planet), carries `requiredTag`, passes the direction
   test above, and passes every extra filter the building's config added (farm tiles refuse large
   and backwall seeds, the wide farm tile takes only large seeds). Those filters are code, and
   they are run as they are rather than described. Entities the save has not discovered are

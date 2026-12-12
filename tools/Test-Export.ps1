@@ -1789,14 +1789,20 @@ public static class OniExportCheck
         string itemsPath = Path.Combine(exportDir, "database", "items.json");
         var items = File.Exists(itemsPath) ? Load(itemsPath) as JObject : null;
         var seeds = items == null ? new List<JObject>() : ((items["seeds"] as JArray) ?? new JArray()).OfType<JObject>().ToList();
+        // Any entities.json entry, not only r.Plants: Wheezewort (ColdBreather) carries no Plant tag
+        // on its prefab, so it is not in r.Plants, but the website can still find it by name.
+        string entitiesPath = Path.Combine(exportDir, "database", "entities.json");
+        var entities = File.Exists(entitiesPath) ? Load(entitiesPath) as JObject : null;
+        var entityNames = new HashSet<string>(entities == null ? new List<string>()
+            : ((entities["entities"] as JArray) ?? new JArray()).OfType<JObject>().Select(e => Str(e["name"])).Where(n => n != null));
         var noPlant = new List<string>();
         foreach (var s in seeds)
         {
             var ps = s["plantableSeed"] as JObject;
             string plant = ps == null ? null : Str(ps["plantId"]);
-            if (plant == null || (r.Plants.Count > 0 && !r.Plants.ContainsKey(plant))) noPlant.Add(Str(s["name"]) + " -> " + (plant ?? "<none>"));
+            if (plant == null || (entityNames.Count > 0 && !entityNames.Contains(plant))) noPlant.Add(Str(s["name"]) + " -> " + (plant ?? "<none>"));
         }
-        r.Add("invariant", "every seed names its plant, an entities.json plant", seeds.Count > 0 && noPlant.Count == 0,
+        r.Add("invariant", "every seed names its plant, an entities.json entity", seeds.Count > 0 && noPlant.Count == 0,
             seeds.Count == 0 ? "no seeds in items.json" : Sample(noPlant));
         SeedIs(r, seeds, "BasicSingleHarvestPlantSeed", "BasicSingleHarvestPlant", "Top");
         SeedIs(r, seeds, "SpiceVineSeed", "SpiceVine", "Bottom");

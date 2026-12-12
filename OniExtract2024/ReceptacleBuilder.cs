@@ -41,7 +41,9 @@ namespace OniExtract2024
         // test is reproduced here rather than called, because on a prefab its direction test sees
         // no Rotatable (a [MyCmpGet], resolved only on a live object) and the spawn-time rules
         // are missing; the criteria the config added are on the prefab and are called as they are.
-        // Undiscovered entities are listed too: the side screen hides those per save.
+        // Undiscovered entities are listed too: the side screen hides those per save. So is content
+        // of an installed DLC the current save does not use (Seakomb in a non-Prehistoric colony),
+        // as everywhere else in the export: the DLC test is the installed one, not the save's.
         private static List<string> Accepted(GameObject go, SingleEntityReceptacle receptacle, OutReceptacle o,
             ReceptacleSpawnRule rule)
         {
@@ -59,7 +61,7 @@ namespace OniExtract2024
                     KPrefabID kpid = candidate.GetComponent<KPrefabID>();
                     if (kpid == null || accepted.Contains(kpid.PrefabTag.Name))
                         continue;
-                    if (!Game.IsCorrectDlcActiveForCurrentSave(kpid) || candidate.GetComponent<IHasSortOrder>() == null)
+                    if (!DlcManager.IsCorrectDlcSubscribed(kpid) || candidate.GetComponent<IHasSortOrder>() == null)
                         continue;
                     if (required.IsValid && !kpid.HasTag(required))
                         continue;
