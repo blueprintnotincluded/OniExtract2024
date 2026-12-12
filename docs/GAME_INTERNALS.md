@@ -224,13 +224,61 @@ Their `ConduitConsumer` / `ConduitDispenser` is no help either: these components
 a primary port of the same type, which is when the game draws the port in its alternate colour;
 the first eight rows have no such port, so theirs are `false`.
 
-**Not exported:** radbolt ports. `BuildingDef.UseHighEnergyParticleInputPort` /
-`UseHighEnergyParticleOutputPort` with `HighEnergyParticleInputOffset` / `OutputOffset` are set
-on twelve Spaced Out buildings (`HEPBridgeTile`, `HighEnergyParticleRedirector`,
-`HighEnergyParticleSpawner`, `ManualHighEnergyParticleSpawner`, `HEPBattery`, `HEPEngine`,
-`NuclearResearchCenter`, `DiamondPress`, `AdvancedApothecary`, `RailGun`, `TemporalTearOpener`,
-`DevHEPSpawner`). `ConnectionType` has no value for them, and the website's importer counts an
-unknown type name as an import problem, so they need the importer to learn the names first.
+---
+
+## Radbolt ports
+
+Radbolts (`HighEnergyParticle` in code) travel through open cells, not a network, but a building
+still takes them in and fires them out at fixed cells, and the game draws those as ports. They
+are plain `BuildingDef` fields, exported as `HighEnergyParticleInput` /
+`HighEnergyParticleOutput` entries in `utilities[]`:
+
+| What | Source |
+|---|---|
+| Has an input / output | `BuildingDef.UseHighEnergyParticleInputPort` / `UseHighEnergyParticleOutputPort` |
+| Offset | `BuildingDef.HighEnergyParticleInputOffset` / `HighEnergyParticleOutputOffset` |
+| Output direction | `IHighEnergyParticleDirection.Direction` on the prefab (an `EightDirection`) |
+
+Do not key on the offsets: about a dozen unrelated configs (`InsulatedDoor`, `Shelf`,
+`WideFarmTile`, ...) assign them `(0,0)` without setting either flag.
+
+| Building | Input | Output | `direction` |
+|---|---|---|---|
+| `HighEnergyParticleSpawner` | — | `(0,1)` | player-set, prefab default |
+| `ManualHighEnergyParticleSpawner` | — | `(0,2)` | player-set, prefab default |
+| `DevHEPSpawner` | — | `(0,0)` | player-set, prefab default |
+| `HighEnergyParticleRedirector` | `(0,0)` | `(0,1)` | player-set, prefab default |
+| `HEPBridgeTile` | `(1,0)` | `(0,0)` | `Left`, turns with the building |
+| `HEPBattery` | `(0,1)` | `(0,2)` | none |
+| `NuclearResearchCenter`, `RailGun` | `(-2,1)` | — | |
+| `DiamondPress`, `AdvancedApothecary`, `TemporalTearOpener` | `(0,2)` | — | |
+| `HEPEngine` | `(0,3)` | — | |
+
+**The joint plate's direction is not on its prefab.** `HEPBridgeTileConfig` sets its
+`HighEnergyParticleRedirector.Direction` to `Right` at config time, then a `prefabSpawnFn`
+overwrites it from the placed building's `Rotatable` (`Neutral` → `Left`). The export works the
+unrotated direction out from the two port cells instead (`RadboltDirection.Through`), for any
+building tagged `GameTags.HEPPassThrough`.
+
+**Icons.** `BuildingCellVisualizerResources.Instance()` holds `highEnergyParticleInputIcon` and
+`highEnergyParticleOutputIcons[8]`, indexed by `(int)EightDirection`. The export writes them as
+`legend_high_energy_particles_input.png` and `legend_high_energy_particles_<direction>.png`
+(`up`, `upleft`, `left`, `downleft`, `down`, `downright`, `right`, `upright`), naming the files
+itself so they always match a port's `direction`. With no direction component the game draws
+index 0, `up`.
+
+---
+
+## Ports that are not exported
+
+- **Transit tube crossing** (`TravelTubeWallBridge`): `TravelTubeUtilityNetworkLink.link1` /
+  `link2` are its two tube ends. `ConnectionType` has no tube value.
+- **Ports on entities.** `utilities[]` exists only on buildings. The Bonbon Tree (`SpaceTree`,
+  a plant) has a liquid output at `(0,1)` (`ConduitDispenser.noBuildingOutputCellOffset`), and
+  the geothermal plant (`GeothermalControllerEntity`) takes liquid through
+  `EntityConduitConsumer`. Both draw their port from `OnSpawn`.
+- **Heat and germ markers.** The port overlay also has `HeatSource`, `HeatSink` and
+  `DiseaseOut` entries. They mark where a building emits, not somewhere to connect.
 
 ---
 

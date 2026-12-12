@@ -26,6 +26,11 @@ namespace OniExtract2024
         LogicRibbonInput,
         LogicRibbonOutput,
         LogicReset,
+        // Radbolt ports (Spaced Out). Not a pipe or wire network: the cell a radbolt enters
+        // the building at, and the cell it leaves from. Drawn with
+        // legend_high_energy_particles_input and legend_high_energy_particles_<direction>.
+        HighEnergyParticleInput,
+        HighEnergyParticleOutput,
     }
 
     // One entry per utility port on a building.
@@ -35,6 +40,13 @@ namespace OniExtract2024
         public BVector2 offset;
         public ConnectionType type;
         public bool isSecondary;
+        // HighEnergyParticleOutput only, omitted otherwise: the EightDirection name (Up, UpLeft,
+        // Left, DownLeft, Down, DownRight, Right, UpRight) the building fires radbolts in as
+        // built, unrotated. The player can change it on the generators and the reflector; the
+        // joint plate's turns with the building. Omitted when the building has no direction
+        // of its own (the Radbolt Chamber), where the game draws the Up arrow.
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public string direction;
 
         public OutUtilityPort(CellOffset offset, ConnectionType type, bool isSecondary)
         {

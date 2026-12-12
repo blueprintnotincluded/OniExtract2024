@@ -223,7 +223,7 @@ public class ExportBuilding : BaseExport
         this.bBuildingDefList.Add(bBuild);
     }
 
-    // Exports the 8 generic port indicator icons (same for every building) to ui_image/ and
+    // Exports the generic port indicator icons (same for every building) to ui_image/ and
     // lists them in utilityIndicators. Sprite names match what Assets.GetSprite() returns
     // in-game; the website looks the PNGs up by these exact names, so they never change.
     public void ExportPortIcons()
@@ -250,6 +250,41 @@ public class ExportBuilding : BaseExport
             else
                 Debug.LogWarning("OniExtract: port icon sprite not found: " + name);
         }
+
+        // Radbolt port icons. These are not looked up by name: they are the sprites the
+        // game's port overlay itself holds, one input icon and one output arrow per
+        // EightDirection, in that enum's order (EightDirectionUtil.GetDirectionIndex). The
+        // file names are ours and fixed, so the output files always match the `direction`
+        // on a HighEnergyParticleOutput port whatever the sprites are called.
+        // A failure here must not cost the run building.json, which is written next.
+        try
+        {
+            BuildingCellVisualizerResources resources = BuildingCellVisualizerResources.Instance();
+            WriteRadboltIcon(dir, resources.highEnergyParticleInputIcon, RadboltIconPrefix + "input");
+            string[] directions = Enum.GetNames(typeof(EightDirection));
+            Sprite[] arrows = resources.highEnergyParticleOutputIcons;
+            for (int i = 0; i < directions.Length; i++)
+                WriteRadboltIcon(dir, arrows != null && i < arrows.Length ? arrows[i] : null,
+                    RadboltIconPrefix + directions[i].ToLowerInvariant());
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning("OniExtract: radbolt port icons not written: " + e);
+        }
+    }
+
+    private const string RadboltIconPrefix = "legend_high_energy_particles_";
+
+    private void WriteRadboltIcon(string dir, Sprite sprite, string name)
+    {
+        if (sprite == null)
+        {
+            Debug.LogWarning("OniExtract: port icon sprite not found: " + name);
+            return;
+        }
+        AnimTool.WriteUISpriteToFile(sprite, dir, name);
+        ExportUISprite.NoteCurrentIcon(name);
+        this.utilityIndicators.Add(name);
     }
 
     // Maps a building's overlay HashedString (BuildingDef.ViewMode) to the game-native
@@ -352,6 +387,16 @@ public class ExportBuilding : BaseExport
 
         // ── Secondary conduit ports (ISecondaryInput / ISecondaryOutput) ──────────────────
         AddSecondaryConduitPorts(ports, go);
+
+        // ── Radbolt ports ──────────────────────────────────────────────────────
+        // The same BuildingDef flags and offsets BuildingCellVisualizer.DefinePorts draws from.
+        if (def.UseHighEnergyParticleInputPort)
+            ports.Add(new OutUtilityPort(def.HighEnergyParticleInputOffset, ConnectionType.HighEnergyParticleInput, false));
+        if (def.UseHighEnergyParticleOutputPort)
+            ports.Add(new OutUtilityPort(def.HighEnergyParticleOutputOffset, ConnectionType.HighEnergyParticleOutput, false)
+            {
+                direction = RadboltOutputDirection(def, go)
+            });
 
         // ── Power ports ────────────────────────────────────────────────────────
         // RequiresPowerInput/RequiresPowerOutput are the game's authoritative BuildingDef flags
@@ -520,6 +565,28 @@ public class ExportBuilding : BaseExport
         }
         if (ports.Any(p => p.type == type && p.offset.x == off.x && p.offset.y == off.y)) return;
         ports.Add(new OutUtilityPort(off, type, primaries.Contains(type)));
+    }
+
+    // The direction a building's radbolt output points in as built, unrotated, or null when
+    // no component gives it one. The generators and the reflector keep it in a field the
+    // prefab holds. The joint plate (tagged HEPPassThrough) does not: its prefabSpawnFn sets
+    // the direction from the placed building's rotation, and the prefab's own value (Right)
+    // is not the unrotated one (Left), so it is worked out from the two port cells instead.
+    private static string RadboltOutputDirection(BuildingDef def, GameObject go)
+    {
+        if (def.UseHighEnergyParticleInputPort && go.GetComponent<KPrefabID>().HasTag(GameTags.HEPPassThrough))
+            return RadboltDirection.Through(
+                def.HighEnergyParticleInputOffset.x, def.HighEnergyParticleInputOffset.y,
+                def.HighEnergyParticleOutputOffset.x, def.HighEnergyParticleOutputOffset.y);
+
+        IHighEnergyParticleDirection source = go.GetComponent<IHighEnergyParticleDirection>();
+        if (source == null) return null;
+        try { return source.Direction.ToString(); }
+        catch (Exception e)
+        {
+            Debug.LogWarning("OniExtract: " + go.name + " radbolt direction not read: " + e.Message);
+            return null;
+        }
     }
 
     private static ConnectionType SecondaryInputType(ConduitType ct)

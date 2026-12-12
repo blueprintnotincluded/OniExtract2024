@@ -89,7 +89,7 @@ All buildable structures, the build menu hierarchy, and room/skill mappings.
 | `mods` | array | 0+ | Source-mod roster: `{ id, title, buildings[] }` per enabled mod that contributed buildings; `id` = Steam workshop id (or local-mod folder name), matching each entry's `mod` field. Empty for a vanilla-only export. |
 | `rocketModuleMenu` | string[] | 32 (Spaced Out) | Prefab ids of every Spaced Out rocket module (`RocketModuleCluster` buildings) in the order the game's rocket-platform module screen lists them (`SelectModuleSideScreen.moduleButtonSortOrder`), then any modded modules the game list does not know, in name order. These buildings have `showInBuildMenu: false` and appear in no `buildingAndSubcategoryDataPairs` category, so this is the only menu source for them. Empty without the DLC. See WEBSITE_ROCKET_MODULES.md. |
 | `objectLayerNames` | string[] | 46 | The game's `ObjectLayer` enum names, indexed by value: `objectLayerNames[1]` is `Building`. Decodes every per-building layer int (`objectLayer`, `tileLayer`, `replacementLayer`, `replacementCandidateLayers`). The last entry is `NumLayers`, the game's "unset", which the per-building fields never emit. |
-| `utilityIndicators` | string[] | 8 | File names (without `.png`) of the port-indicator sprites in `ui_image/` that `utilities[]` entries are drawn with: `input`, `output`, `electrical_disconnected`, `logicInput`, `logicOutput`, `logicResetUpdate`, `logic_ribbon_all_in`, `logic_ribbon_all_out`. Lists what the run found and wrote, so the website can read the set instead of asserting it. The names are fixed; which one goes with which port type is in the `utilities[]` notes. |
+| `utilityIndicators` | string[] | 17 | File names (without `.png`) of the port-indicator sprites in `ui_image/` that `utilities[]` entries are drawn with: `input`, `output`, `electrical_disconnected`, `logicInput`, `logicOutput`, `logicResetUpdate`, `logic_ribbon_all_in`, `logic_ribbon_all_out`, then the nine radbolt sprites `legend_high_energy_particles_input` and `legend_high_energy_particles_{up,upleft,left,downleft,down,downright,right,upright}` (17 in all). Lists what the run found and wrote, so the website can read the set instead of asserting it. The names are fixed; which one goes with which port type is in the `utilities[]` notes. |
 
 ### bBuildingDefList entry
 
@@ -324,13 +324,24 @@ Spot checks (run by `tools/Test-Export.ps1`; layers by name through `objectLayer
 {
   "offset": { "x": 0, "y": 0 },   // cell offset from the building's origin cell (pre-rotation; see GAME_INTERNALS.md "Offset conventions")
   "type": "GasInput",             // ConnectionType enum name (string)
-  "isSecondary": false            // true for a second port of the same type (e.g. ElementFilter's filtered output)
+  "isSecondary": false,           // true for a second port of the same type (e.g. ElementFilter's filtered output)
+  "direction": "Up"               // HighEnergyParticleOutput only, omitted otherwise (see below)
 }
 ```
 
 `type` is one of: `PowerInput`, `PowerOutput`, `GasInput`, `GasOutput`, `LiquidInput`,
 `LiquidOutput`, `SolidInput`, `SolidOutput`, `LogicInput`, `LogicOutput`,
-`LogicRibbonInput`, `LogicRibbonOutput`, `LogicReset`.
+`LogicRibbonInput`, `LogicRibbonOutput`, `LogicReset`, `HighEnergyParticleInput`,
+`HighEnergyParticleOutput`.
+
+The last two are radbolt ports: the cell a radbolt enters the building at and the cell it is
+fired from. `direction` is on a `HighEnergyParticleOutput` whose building has a direction of
+its own, and names the way it fires as built, unrotated: `Up`, `UpLeft`, `Left`, `DownLeft`,
+`Down`, `DownRight`, `Right` or `UpRight`. The player can change it on the generators and the
+reflector; the joint plate's turns with the building. It is omitted, never null, where the
+building has none (the Radbolt Chamber), and the game draws `Up` there. The port's icon is
+`legend_high_energy_particles_<direction, lower case>`; an input's is
+`legend_high_energy_particles_input`. See "Radbolt ports" in GAME_INTERNALS.md.
 
 `utilities` is the authoritative port list for placement and covers all connection types.
 The top-level `powerInputOffset` / `powerOutputOffset` fields are kept for backward
