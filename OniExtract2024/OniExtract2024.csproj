@@ -99,6 +99,7 @@
     <Compile Include="ExportRecipe.cs" />
     <Compile Include="ExportShapeProjector.cs" />
     <Compile Include="ReceptacleBuilder.cs" />
+    <Compile Include="ExportFacades.cs" />
     <Compile Include="ExportElement.cs" />
     <Compile Include="ExportDb.cs" />
     <Compile Include="ExportBuilding.cs" />

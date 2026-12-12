@@ -1,6 +1,6 @@
 # OniExtract2024 — Export Schema Reference
 
-Field-level reference for the 13 JSON files written by the game-data export (14 with the
+Field-level reference for the 15 JSON files written by the game-data export (16 with the
 Shape Projector mod, whose `shape_projector.json` also brings `shape_projector/`), plus the
 sidecars at the export root: `ui_image_rects.json` and `building_image_report.json` from the
 building-image tool, `connection_sprite_cells.json` from the connection-sprite tool. For the
@@ -26,6 +26,42 @@ Every file shares these root-level metadata fields:
 | `dlcs` | string[] | `["EXPANSION1_ID", ...]` |
 | `ExportFileName` | string | matches filename stem |
 | `DatabaseDirName` | string | `"database"` |
+
+---
+
+## artable_stages.json
+
+Every artwork (`Db.GetArtableStages()`): the values a blueprint stores under the BlueprintsV2 key
+`Artable`, Value `{ CurrentStage }`. `CurrentStage` is a stage `id`, or `"Default"` for a
+sculpture or canvas not yet worked, which has no entry here. Mod artworks (Klei Paintings, for
+one) register through the same call and come out the same way. Sorted by `id`.
+
+```jsonc
+{
+  "stages": [
+    {
+      "id": "Canvas_Bad",                 // Artable.CurrentStage
+      "prefabId": "Canvas",               // the sculpture or canvas building
+      "name": "Doodle Dee Duplicant",
+      "description": "...",
+      "quality": "Bad",                   // Bad | Okay | Great; null while awaiting art
+      "status": "LookingUgly",            // ArtableStatusType it was registered with
+      "decor": 5,                         // decor the finished artwork gives
+      "cheerOnComplete": false,
+      "rarity": "Universal",              // PermitRarity
+      "requiredDlcIds": ["..."],          // omitted when none
+      "animFile": "painting_art_a_kanim",
+      "anim": "art_a",
+      "symbolName": "canvas",             // omitted when the stage names none
+      "sprite": "ui_image_facade/ArtableStages/Canvas_Bad.png"  // null when no icon was written
+    }
+  ]
+}
+```
+
+`sprite` is relative to the export folder: the icon the game-data export writes to
+`ui_image_facade/` (`PermitResource.GetPermitPresentationInfo().sprite`, the artwork's own
+kanim). Its file name follows the `SaveUIFileName` option, so `sprite` is the way to find it.
 
 ---
 
@@ -624,6 +660,43 @@ Keyed by category name (`"base"`, `"power"`, etc.). Value is an array of `{Key, 
   ...
 ]
 ```
+
+---
+
+## building_facades.json
+
+Every building skin (`Db.GetBuildingFacades()`): the values a blueprint stores under the
+BlueprintsV2 key `BuildingFacade`, Value `{ CurrentFacade }`. `CurrentFacade` is a facade `id`,
+or `"DEFAULT_FACADE"` for the building's own look, which has no entry here. Mod skins (Rocketry
+Expanded's module skins, Aki's decor packs) register through the same call and come out the same
+way. Sorted by `id`.
+
+```jsonc
+{
+  "facades": [
+    {
+      "id": "Bed_canopy",                 // BuildingFacade.CurrentFacade
+      "prefabId": "Bed",                  // the building it skins
+      "name": "Camping Cot",
+      "description": "...",
+      "rarity": "...",                    // PermitRarity: Universal, Loyalty, Common, Decent, Nifty, Splendid, ...
+      "requiredDlcIds": ["..."],          // omitted when none; forbiddenDlcIds likewise
+      "animFile": "bed_canopy_kanim",     // the kanim the skin swaps in for the building's own
+      "interactAnims": { "...": "..." },  // workable kanims it swaps too; omitted when none
+      "data": { "...": "..." },           // BuildingFacadeResource.Data; omitted when none
+      "sprite": "ui_image_facade/BuildingFacades/Bed_canopy.png"  // null when no icon was written
+    }
+  ]
+}
+```
+
+`sprite` is the icon in `ui_image_facade/`, the folder the game-data export has always written
+and the website has not read until now. These are the game's inventory icons, not renders at the
+200 px/cell scale of `ui_image/`.
+
+Spot checks (Test-Export, "facades"): every entry of both files is for a building in
+`building.json` and has its icon on disk; `Bed_canopy` skins `Bed`; `Canvas_Bad` is a `Bad`
+`Canvas` artwork worth 5 decor, anim `art_a`; `CanvasTall_Good10` is `Great`.
 
 ---
 
@@ -1474,4 +1547,5 @@ To resolve a PNG for any prefab:
 ui_image/{uiSpriteInfos[prefabTagName].name}.png
 ```
 
-Facade sprites are under `export/ui_image_facade/{facadeSetId}/`.
+Facade sprites are under `export/ui_image_facade/{facadeSetId}/`; `building_facades.json` and
+`artable_stages.json` give each skin's and artwork's file as `sprite`.

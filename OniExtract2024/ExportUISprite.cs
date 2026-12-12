@@ -198,7 +198,8 @@ public class ExportUISprite : BaseExport
         }
     }
 
-    private string GetFacadeUIImageFileName(PermitResource permitResource)
+    // Also read by ExportFacades, so the JSON points at the file this step wrote.
+    public static string GetFacadeUIImageFileName(PermitResource permitResource)
     {
         return SingletonOptions<ModOptions>.Instance.SaveUIFileName == ModOptions.SaveNameMod.ID
             ? permitResource.Id

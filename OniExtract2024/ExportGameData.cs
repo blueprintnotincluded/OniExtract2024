@@ -44,6 +44,8 @@ namespace OniExtract2024
                 // Writes its output only when the Shape Projector mod is loaded, and deletes it otherwise.
                 if (options.Building) steps.Add(Step("Shape Projector", ExportShapeProjector.Run));
                 if (options.UISprintInfo) steps.Add(Step("UI sprites", WriteUISprites));
+                // After the UI sprites, whose ui_image_facade/ icons its entries point at.
+                if (options.Building) steps.Add(Step("Facades and artworks", ExportFacades.Run));
                 if (options.Entities) steps.Add(Step("Entities", WriteEntities));
                 if (options.MultiEntities) steps.Add(Step("Multi-entities", WriteMultiEntities));
                 if (options.Item) steps.Add(Step("Items", WriteItems));
