@@ -1,6 +1,7 @@
 # OniExtract2024 — Export Schema Reference
 
-Field-level reference for the 13 JSON files written by the game-data export, plus the
+Field-level reference for the 13 JSON files written by the game-data export (14 with the
+Shape Projector mod, whose `shape_projector.json` also brings `shape_projector/`), plus the
 sidecars at the export root: `ui_image_rects.json` and `building_image_report.json` from the
 building-image tool, `connection_sprite_cells.json` from the connection-sprite tool. For the
 overall output layout and the connection-sprite tool, see [README.md](../README.md).
@@ -11,7 +12,8 @@ Export path: `%USERPROFILE%\Documents\Klei\OxygenNotIncluded\export\database\`
 
 The export is written in place, and each tool prunes its output to the prefabs loaded when it
 ran: the game-data export removes every `ui_image/` PNG and every `ui_image_rects.json` entry
-that no loaded prefab accounts for, rewrites `category_icons/` from scratch, the building-image tool replaces `ui_image_rects.json`
+that no loaded prefab accounts for, rewrites `category_icons/` from scratch, writes `shape_projector.json` and `shape_projector/` only
+when that mod is loaded and deletes them otherwise, the building-image tool replaces `ui_image_rects.json`
 and `building_image_report.json` with what it measured, and the connection-sprite tool clears
 `connection_sprites/` and `connection_sprite_cells.json` before it writes. A building from a mod that has since been disabled leaves nothing behind, so the
 output describes exactly the game that produced it.
@@ -951,6 +953,98 @@ Fabricator recipes.
   "FirstResult": { "Name": "SaltWater", "IsValid": true }
 }
 ```
+
+---
+
+## shape_projector.json
+
+Written only when the **Shape Projector** mod (Sgt_Imalas, assembly `ShapeProjector`) is loaded.
+The game-data export deletes it, and the `export/shape_projector/` folder, when the mod is not
+loaded. Everything is read from the loaded mod by reflection (this repo takes no reference to
+it), except `newShape` and the minimums, which sit in method bodies and are copied from the
+mod's source (`ShapeProjectorLogic.AddNewShape`, `ProjectionShapeUIEntry`; checked 2026-12-11).
+
+The mod adds one building, `SP_PlanShapeProjector` (1×1, exported in `building.json` like any
+mod building). A blueprint stores its settings under the BlueprintsV2 key
+`ShapeProjector_ShapeProjectorLogic`, Value
+`{ "HighlightColor": "RRGGBBAA", "ActiveShapes": "<JSON string>" }`. `ActiveShapes` is a JSON
+array, itself serialized to a string, of
+`{ shapeId, originId, width, height, rotationState, isActive, linkedDimensions, isThicc }`.
+
+```jsonc
+{
+  "prefabId": "SP_PlanShapeProjector",
+  "modVersion": "1.0.0",                  // the mod's mod_info.yaml version, else its assembly version
+  "defaultHighlightColor": "FFFFFFFF",    // RRGGBBAA, as the blueprint stores HighlightColor (white)
+  "tintableSymbols": ["tintable_bloom", "tintable_fx", "tintable_off"],  // tinted with HighlightColor
+  "newShape": {                           // what the side screen's "add another shape" creates
+    "shapeId": "shapeproject_circle", "originId": "shape_origin_center",
+    "width": 7, "height": 7, "rotationState": 0,
+    "isActive": true, "isThicc": false, "linkedDimensions": true
+  },
+  "minWidth": 1, "minHeight": 1,          // the side screen turns anything lower into 1; no maximum
+  "shapes": [                             // in the order the side screen's picker shows them
+    { "id": "shapeproject_circle", "sprite": "shapeproject_circle.png", "rotationMatters": false }
+  ],
+  "origins": [                            // in the picker's order (ModAssets.OriginIconSort), centre first
+    { "id": "shape_origin_center", "sprite": "shape_origin_center.png" }
+  ],
+  "fixturesFile": "cell_fixtures.json",
+  "fixtureCount": 3680,
+  "fixtureFailures": 0
+}
+```
+
+- **`sprite`** is a file name in `export/shape_projector/`: the icon the side screen shows,
+  written untrimmed at its authored size. Null when the sprite could not be written.
+- **Names.** The mod has no display names for its shapes or origins: the side screen shows
+  only the icons. Its Steam page calls the shapes Circle, Diamond, Hexagon, Octagon, Square and
+  Triangle.
+- **`rotationMatters`** is measured, not copied: true when some origin, size and thickness in
+  the fixture matrix gives different cells at two rotation states. Expected true for the two
+  hexagons and two triangles, false for the rest. Omitted when there are no fixtures.
+  `rotationState` counts quarter turns, 0–3.
+- **Linked dimensions.** With `linkedDimensions` on, the side screen sets `height` from `width`
+  with the mod's `GetLinkedHeight`: width × √3/2 or × 2/√3 for the hexagons and the equilateral
+  triangle depending on rotation, otherwise the width. It rounds with Unity's
+  `Mathf.RoundToInt`, which rounds halves to even. `CalculateShape` itself never reads the flag.
+- **The render.** Path 2 spawns the projector for real, so its own `OnSpawn` hides the
+  `joint_left/right/top/bottom` arms (with their `_fg` and `_place` variants) and tints
+  `tintableSymbols` white. Test-Export checks that its `building_image_report.json` entry says
+  `spawned`. An art-only render would show the arms.
+
+### shape_projector/cell_fixtures.json
+
+The mod's own cell calculation (`ModAssets.CalculateShape`), called by reflection for a fixed
+matrix, so that the website's port of it can be proved against the real mod. Each case is the
+`ActiveShapes` entry it was computed for, with `cells`, the marked cells as `[dx, dy]` offsets
+from the projector's own cell (y up, as the game's grid, sorted by dx then dy). The projector
+cell is the middle of the active world, so no case reaches an edge.
+
+- every shape × every origin × sizes 1×1, 2×3, 5×5, 7×7, 8×5, 12×12 × `rotationState` 0–3 ×
+  `isThicc` false/true, `linkedDimensions` false: 3456 cases;
+- then each shape × widths 1, 2, 5, 7, 8, 12, 25 × `rotationState` 0–3, centred, thin, with
+  `linkedDimensions` true and `height` from the mod's `GetLinkedHeight`: 224 cases.
+
+```jsonc
+{
+  "prefabId": "SP_PlanShapeProjector",
+  "modVersion": "1.0.0",
+  "cells": "[dx, dy] from the projector's cell, y up, sorted by dx then dy",
+  "failures": 0,                          // calls that threw; each was logged and left out
+  "count": 3680,
+  "cases": [
+    {"shapeId":"shapeproject_circle","originId":"shape_origin_center","width":1,"height":1,"rotationState":0,"isThicc":false,"linkedDimensions":false,"cells":[[0,0]]},
+    ...
+  ]
+}
+```
+
+One case per line, so two exports diff by case. A failed call is logged
+(`OniExtract: Shape Projector: cell fixture ... failed`) and left out; `failures` counts them.
+Spot checks (Test-Export, worked out by hand from the mod's source): circle 1×1 centre is
+`[[0,0]]`; rect 2×3 bottom-left is all six cells; circle 5×5 centre is 12 cells, 16 with thick
+lines; rect 7×7 top-right is 24 cells; rect 12×12 is 44 whatever its rotation and thickness.
 
 ---
 

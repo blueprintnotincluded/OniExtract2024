@@ -53,8 +53,9 @@ with the game installed has to confirm it.
   can verify: export paths and pruning, `UiImageRect`, the building-render canvas
   (`RenderCanvas`), the pose rules (`ActivePose` for buildings, `PlantPose` for plants), the
   footprint box (`CellBox`), the render spot (`SpawnSite`), connection-sprite geometry, the
-  two sidecars' shapes and a pass-through radbolt port's direction (`RadboltDirection`). Pure logic belongs here.
-- **`OniExtract2024.Core.Tests/`** — xunit, runs anywhere. 103 tests.
+  two sidecars' shapes, a pass-through radbolt port's direction (`RadboltDirection`), and the
+  Shape Projector fixture matrix (`ShapeProjectorFixtures`). Pure logic belongs here.
+- **`OniExtract2024.Core.Tests/`** — xunit, runs anywhere. 111 tests.
 - **`OniExtract2024.Tests/`** — xunit, net48, references the game DLLs. Runs only on a machine
   with ONI installed. 52 tests.
 - **`tools/`** — Helpers that run outside the game. `Test-Export.ps1` validates an
@@ -74,7 +75,7 @@ a crash in the export is not a crash in the loading screen.
 
 | # | Path | Trigger | Writes |
 |---|---|---|---|
-| 1 | Game data | Manual: load any colony, **Esc** → *Export Game Data* | 13 JSON files in `export/database/`, one PNG per building/item in `export/ui_image/`, one per build-menu tab in `export/category_icons/` |
+| 1 | Game data | Manual: load any colony, **Esc** → *Export Game Data* | 13 JSON files in `export/database/`, one PNG per building/item in `export/ui_image/`, one per build-menu tab in `export/category_icons/`; with the Shape Projector mod, `database/shape_projector.json` and `export/shape_projector/` (icons, cell fixtures) |
 | 2 | Building images | Manual: load any colony, **Esc** → *Export Building Images* | Re-renders buildings, terrain features (geysers, vents, volcanoes) and plants at 200 px/cell, **overwriting** path 1's low-res icons; writes `uiImageRect` and `export/building_image_report.json` |
 | 3 | Connection sprites | Manual: load any colony, **Esc** → *Export Connection Sprites* | `export/connection_sprites/{prefabId}/{0..15}.png` and `export/connection_sprite_cells.json` |
 
@@ -83,7 +84,7 @@ Path 1 authors `building.json` from scratch every time it runs. Run 1 before 2: 
 
 The export folder is written in place, so each path prunes its output to the prefabs loaded
 when it ran: path 1 deletes `ui_image/` PNGs and `ui_image_rects.json` entries no loaded prefab
-accounts for, path 2 replaces `ui_image_rects.json` and `building_image_report.json` with what it
+accounts for (and the Shape Projector output when that mod is not loaded), path 2 replaces `ui_image_rects.json` and `building_image_report.json` with what it
 measured, and path 3 clears `connection_sprites/` and `connection_sprite_cells.json` before
 writing. Otherwise a disabled mod's buildings would ship as current.
 
@@ -106,7 +107,7 @@ projects that link against the game. If the game lives elsewhere, set them in a 
 ### Tests
 
 ```bash
-dotnet test OniExtract2024.Core.Tests/OniExtract2024.Core.Tests.csproj   # anywhere; 103 tests
+dotnet test OniExtract2024.Core.Tests/OniExtract2024.Core.Tests.csproj   # anywhere; 111 tests
 dotnet test OniExtract2024.Tests/OniExtract2024.Tests.csproj             # needs ONI installed; 52 tests
 ```
 

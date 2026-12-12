@@ -115,9 +115,9 @@ $GameLibs = Resolve-FullPath $GameLibs
 
 # What an export consists of. `images\` and building.pre-mod-merge.json, which older runs left
 # in the same folder, are not written by the current mod and are left out.
-$exportDirs = @('database', 'ui_image', 'ui_image_facade', 'connection_sprites', 'category_icons')
-$exportFiles = @('ui_image_rects.json', 'pose_overrides.json', 'connection_sprite_cells.json', 'building_image_report.json')
-$imageDirs = @('ui_image', 'ui_image_facade', 'connection_sprites', 'category_icons')
+$exportDirs = @('database', 'ui_image', 'ui_image_facade', 'connection_sprites', 'category_icons', 'shape_projector')
+$exportFiles = @('ui_image_rects.json', 'pose_overrides.json', 'connection_sprite_cells.json', 'building_image_report.json', 'shape_projector\cell_fixtures.json')
+$imageDirs = @('ui_image', 'ui_image_facade', 'connection_sprites', 'category_icons', 'shape_projector')
 
 if (-not (Test-Path (Join-Path $ExportDir 'database\building.json'))) {
     throw "No database\building.json under $ExportDir -- wrong -ExportDir, or Export Game Data has not been run."
@@ -1456,7 +1456,136 @@ public static class OniExportCheck
         r.On(A, "ManualGenerator", "no areasOfEffect key", b => Has(b, "areasOfEffect") ? "has areasOfEffect" : null);
         r.On(A, "WaterTrap", "no operationRange", b => Area(b, "operationRange") != null ? "has an operationRange" : null);
 
+        CheckShapeProjector(r, exportDir);
+
         return r.Out;
+    }
+
+    // The Shape Projector mod's catalogue, icons and cell fixtures: present exactly when the
+    // mod's building is, and the fixtures agree with cells worked out by hand from the mod's
+    // source (ShapeProjector/ModAssets.cs).
+    static void CheckShapeProjector(Run r, string exportDir)
+    {
+        const string G = "shape projector";
+        const string Prefab = "SP_PlanShapeProjector";
+        string catalogPath = Path.Combine(exportDir, "database", "shape_projector.json");
+        string assetDir = Path.Combine(exportDir, "shape_projector");
+        bool hasBuilding = r.ByName.ContainsKey(Prefab);
+        bool hasCatalog = File.Exists(catalogPath);
+        r.Add("invariant", "shape_projector.json is present exactly when " + Prefab + " is exported",
+            hasBuilding == hasCatalog,
+            hasBuilding ? "the building is exported but database/shape_projector.json is not"
+                        : "database/shape_projector.json is left over from a run with the mod enabled");
+        if (!hasCatalog)
+        {
+            r.Out.Add(new OniCheck { Group = G, Name = "Shape Projector output", Status = "SKIP", Detail = "the mod is not in this export" });
+            return;
+        }
+
+        var catalog = Load(catalogPath) as JObject;
+        var shapes = (catalog == null ? null : catalog["shapes"] as JArray) ?? new JArray();
+        var origins = (catalog == null ? null : catalog["origins"] as JArray) ?? new JArray();
+        r.Add(G, "catalogue lists 8 shapes and 9 origins", shapes.Count == 8 && origins.Count == 9,
+            shapes.Count + " shapes, " + origins.Count + " origins");
+        var noSprite = new List<string>();
+        foreach (var e in shapes.OfType<JObject>().Concat(origins.OfType<JObject>()))
+        {
+            string sprite = Str(e["sprite"]);
+            if (sprite == null || !File.Exists(Path.Combine(assetDir, sprite))) noSprite.Add(Str(e["id"]) ?? "<no id>");
+        }
+        r.Add(G, "every shape and origin has its icon in shape_projector/", noSprite.Count == 0, Sample(noSprite));
+        r.Add(G, "origins start with the centre", origins.Count > 0 && Str(origins[0]["id"]) == "shape_origin_center",
+            origins.Count > 0 ? "first origin is " + Short(origins[0]["id"]) : "no origins");
+        r.Add(G, "default HighlightColor is white", Str(catalog["defaultHighlightColor"]) == "FFFFFFFF",
+            "defaultHighlightColor is " + Short(catalog["defaultHighlightColor"]));
+        var tints = catalog["tintableSymbols"] as JArray;
+        r.Add(G, "tintable symbols are tintable_bloom, tintable_fx, tintable_off",
+            tints != null && tints.Select(t => (string)t).OrderBy(s => s, StringComparer.Ordinal)
+                .SequenceEqual(new[] { "tintable_bloom", "tintable_fx", "tintable_off" }),
+            "tintableSymbols is " + Short(catalog["tintableSymbols"]));
+        foreach (string id in new[] { "shapeproject_circle", "shapeproject_rect", "shapeproject_diamond", "shapeproject_octagon" })
+            r.Add(G, id + " does not turn", RotationMatters(shapes, id) == false, "rotationMatters is " + Short(RotationToken(shapes, id)));
+        foreach (string id in new[] { "shapeproject_triangle_equilateral", "shapeproject_triangle_rightangle" })
+            r.Add(G, id + " turns", RotationMatters(shapes, id) == true, "rotationMatters is " + Short(RotationToken(shapes, id)));
+
+        string fixturesPath = Path.Combine(assetDir, "cell_fixtures.json");
+        if (!File.Exists(fixturesPath))
+        {
+            r.Add(G, "cell_fixtures.json is present", false, "absent: see Player.log for 'Shape Projector'");
+            return;
+        }
+        var fixtures = Load(fixturesPath) as JObject;
+        var cases = (fixtures == null ? null : fixtures["cases"] as JArray) ?? new JArray();
+        r.Add(G, "no fixture call failed", fixtures != null && fixtures["failures"] != null && (int)fixtures["failures"] == 0,
+            "failures is " + Short(fixtures == null ? null : fixtures["failures"]));
+        // 8 shapes x 9 origins x 6 sizes x 4 rotations x 2 thicknesses, plus 8 x 7 widths x 4 linked.
+        r.Add(G, "3680 fixtures, matching the catalogue", cases.Count == 3680
+            && fixtures["count"] != null && (int)fixtures["count"] == cases.Count
+            && catalog["fixtureCount"] != null && (int)catalog["fixtureCount"] == cases.Count,
+            cases.Count + " cases, count " + Short(fixtures["count"]) + ", catalogue " + Short(catalog["fixtureCount"]));
+        var empty = cases.OfType<JObject>().Where(c => !((c["cells"] as JArray) ?? new JArray()).Any())
+            .Select(c => FixtureName(c)).ToList();
+        r.Add(G, "every fixture has cells", empty.Count == 0, Sample(empty));
+
+        // Worked out by hand from ModAssets.cs (2026-12-11).
+        FixtureIs(r, cases, "shapeproject_circle", "shape_origin_center", 1, 1, 0, false, "[[0,0]]");
+        FixtureIs(r, cases, "shapeproject_rect", "shape_origin_bl", 2, 3, 0, false, "[[0,0],[0,1],[0,2],[1,0],[1,1],[1,2]]");
+        FixtureIs(r, cases, "shapeproject_circle", "shape_origin_center", 5, 5, 0, false,
+            "[[-2,-1],[-2,0],[-2,1],[-1,-2],[-1,2],[0,-2],[0,2],[1,-2],[1,2],[2,-1],[2,0],[2,1]]");
+        FixtureIs(r, cases, "shapeproject_circle", "shape_origin_center", 5, 5, 0, true,
+            "[[-2,-1],[-2,0],[-2,1],[-1,-2],[-1,-1],[-1,1],[-1,2],[0,-2],[0,2],[1,-2],[1,-1],[1,1],[1,2],[2,-1],[2,0],[2,1]]");
+        FixtureCountIs(r, cases, "shapeproject_rect", "shape_origin_tr", 7, 7, 0, false, 24);
+        FixtureCountIs(r, cases, "shapeproject_rect", "shape_origin_center", 12, 12, 3, true, 44);
+
+        // The hi-res render goes through the building's own OnSpawn, which hides the joint arms.
+        var report = r.Report;
+        var entry = report == null ? null : report[Prefab] as JObject;
+        if (entry == null)
+            r.Out.Add(new OniCheck { Group = G, Name = Prefab + " is rendered spawned", Status = "SKIP", Detail = "no building_image_report.json entry" });
+        else
+            r.Add(G, Prefab + " is rendered spawned", Str(entry["render"]) == "spawned", "render is " + Short(entry["render"]));
+    }
+
+    static JToken RotationToken(JArray shapes, string id)
+    {
+        var s = shapes.OfType<JObject>().FirstOrDefault(e => Str(e["id"]) == id);
+        return s == null ? null : s["rotationMatters"];
+    }
+
+    static bool? RotationMatters(JArray shapes, string id)
+    {
+        var t = RotationToken(shapes, id);
+        if (t == null || t.Type != JTokenType.Boolean) return null;
+        return (bool)t;
+    }
+
+    static string FixtureName(JObject c)
+    {
+        return Str(c["shapeId"]) + " " + Str(c["originId"]) + " " + Short(c["width"]) + "x" + Short(c["height"])
+            + " r" + Short(c["rotationState"]) + (IsTrue(c["isThicc"]) ? " thick" : "") + (IsTrue(c["linkedDimensions"]) ? " linked" : "");
+    }
+
+    static JObject FindFixture(JArray cases, string shape, string origin, int w, int h, int rotation, bool thick)
+    {
+        return cases.OfType<JObject>().FirstOrDefault(c => Str(c["shapeId"]) == shape && Str(c["originId"]) == origin
+            && (int)c["width"] == w && (int)c["height"] == h && (int)c["rotationState"] == rotation
+            && IsTrue(c["isThicc"]) == thick && !IsTrue(c["linkedDimensions"]));
+    }
+
+    static void FixtureIs(Run r, JArray cases, string shape, string origin, int w, int h, int rotation, bool thick, string cells)
+    {
+        string name = shape + " " + origin + " " + w + "x" + h + " r" + rotation + (thick ? " thick" : "") + " cells";
+        var c = FindFixture(cases, shape, origin, w, h, rotation, thick);
+        string actual = c == null ? null : c["cells"].ToString(Formatting.None);
+        r.Add("shape projector", name, actual == cells, c == null ? "no such fixture" : "cells are " + actual + ", expected " + cells);
+    }
+
+    static void FixtureCountIs(Run r, JArray cases, string shape, string origin, int w, int h, int rotation, bool thick, int count)
+    {
+        string name = shape + " " + origin + " " + w + "x" + h + " r" + rotation + (thick ? " thick" : "") + " has " + count + " cells";
+        var c = FindFixture(cases, shape, origin, w, h, rotation, thick);
+        var a = c == null ? null : c["cells"] as JArray;
+        r.Add("shape projector", name, a != null && a.Count == count, a == null ? "no such fixture" : a.Count + " cells");
     }
 }
 '@
