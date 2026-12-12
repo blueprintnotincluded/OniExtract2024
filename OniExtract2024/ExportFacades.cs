@@ -69,9 +69,12 @@ namespace OniExtract2024
         }
 
         // ui_image_facade/{permit set}/{file}.png, as the UI sprites step names it; null when that
-        // step wrote no file (no sprite, or the step did not run).
+        // step wrote no file this run (no real sprite, or the step did not run). The folder is not
+        // pruned, so the file alone does not prove the permit still has that icon.
         internal static string SpritePath(string permitSetId, PermitResource permit)
         {
+            if (!ExportUISprite.IsRealIcon(permit.GetPermitPresentationInfo().sprite))
+                return null;
             string rel = "ui_image_facade/" + permitSetId + "/" + ExportUISprite.GetFacadeUIImageFileName(permit) + ".png";
             return File.Exists(Path.Combine(Util.RootFolder(), "export", rel)) ? rel : null;
         }

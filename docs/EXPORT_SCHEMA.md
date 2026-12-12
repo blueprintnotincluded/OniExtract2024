@@ -1300,7 +1300,9 @@ The mod's own cell calculation (`ModAssets.CalculateShape`), called by reflectio
 matrix, so that the website's port of it can be proved against the real mod. Each case is the
 `ActiveShapes` entry it was computed for, with `cells`, the marked cells as `[dx, dy]` offsets
 from the projector's own cell (y up, as the game's grid, sorted by dx then dy). The projector
-cell is the middle of the active world, so no case reaches an edge.
+cell is the middle of a world at least 64×64 cells (the active one, or else the first that is,
+since a rocket interior is smaller), so no case reaches an edge. With no such world the file is
+not written, rather than written with clipped cases.
 
 - every shape × every origin × sizes 1×1, 2×3, 5×5, 7×7, 8×5, 12×12 × `rotationState` 0–3 ×
   `isThicc` false/true, `linkedDimensions` false: 3456 cases;
@@ -1549,7 +1551,11 @@ The game-data export (path 1) copies each rect into `building_facades.json` /
 `artable_stages.json` as `imageRect`, with `image` beside it, only when the PNG is there too, and
 prunes the rects and PNGs of skins and artworks no longer loaded. A skin or artwork that could
 not be rendered has neither field: fall back to `sprite`. Path 2 also patches both files directly,
-as it patches `uiImageRect` into `building.json`, so no second path-1 run is needed.
+as it patches `uiImageRect` into `building.json`, so no second path-1 run is needed. Path 2
+deletes `facade_image_rects.json` before it replaces any PNG, so a sweep that stops part-way
+leaves renders with no rects (linked from nothing) rather than new renders with old rects.
+`sprite` is likewise set only when this run's permit has a real icon, not merely when an old
+file is on disk.
 
 `facade_image_report.json`, beside it, is `building_image_report.json` for these renders, keyed
 the same way; `pose` is `given` for an artwork. Diagnostic: the website does not read it.

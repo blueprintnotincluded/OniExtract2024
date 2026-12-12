@@ -287,22 +287,25 @@ namespace OniExtract2024
             return results;
         }
 
-        // The middle of the active world, far from every edge the mod clips to.
+        // The middle of a world big enough that no case reaches an edge the mod clips to: the
+        // active one when it is, otherwise the first that is (a rocket interior is too small).
+        // With none, no fixtures are written rather than clipped ones passed off as expected cells.
         private static bool TryProjectorCell(out int cell, out int x, out int y)
         {
             cell = Grid.InvalidCell;
             x = y = 0;
-            WorldContainer world = ClusterManager.Instance != null ? ClusterManager.Instance.activeWorld : null;
-            if (world == null)
-            {
-                Debug.LogWarning("OniExtract: Shape Projector: no active world; no cell fixtures.");
-                return false;
-            }
             // The widest case is 25 cells, its linked height at most 29.
             const int needed = 64;
-            if (world.WorldSize.x < needed || world.WorldSize.y < needed)
-                Debug.LogWarning("OniExtract: Shape Projector: the active world is only " + world.WorldSize.x + "x"
-                    + world.WorldSize.y + " cells; large fixtures may be clipped at its edges.");
+            ClusterManager clusters = ClusterManager.Instance;
+            WorldContainer world = clusters == null ? null
+                : new[] { clusters.activeWorld }.Concat(clusters.WorldContainers)
+                    .FirstOrDefault(w => w != null && w.WorldSize.x >= needed && w.WorldSize.y >= needed);
+            if (world == null)
+            {
+                Debug.LogWarning("OniExtract: Shape Projector: no world is " + needed + "x" + needed
+                    + " cells or larger; no cell fixtures written.");
+                return false;
+            }
             x = world.WorldOffset.x + world.WorldSize.x / 2;
             y = world.WorldOffset.y + world.WorldSize.y / 2;
             cell = Grid.XYToCell(x, y);

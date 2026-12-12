@@ -579,6 +579,18 @@ public static class OniExportCheck
         return null;
     }
 
+    // Two {x, y, w, h} rects equal to within the sidecar's 4-decimal rounding. Compared as numbers
+    // rather than with JToken.DeepEquals, which tells 2 from 2.0.
+    static bool SameRect(JToken a, JToken b)
+    {
+        foreach (string k in new[] { "x", "y", "w", "h" })
+        {
+            double u, v;
+            if (!Number(a, k, out u) || !Number(b, k, out v) || Math.Abs(u - v) > 0.0001) return false;
+        }
+        return true;
+    }
+
     static bool Number(JToken parent, string key, out double value)
     {
         value = 0;
@@ -1800,7 +1812,7 @@ public static class OniExportCheck
         {
             var ps = s["plantableSeed"] as JObject;
             string plant = ps == null ? null : Str(ps["plantId"]);
-            if (plant == null || (entityNames.Count > 0 && !entityNames.Contains(plant))) noPlant.Add(Str(s["name"]) + " -> " + (plant ?? "<none>"));
+            if (plant == null || !entityNames.Contains(plant)) noPlant.Add(Str(s["name"]) + " -> " + (plant ?? "<none>"));
         }
         r.Add("invariant", "every seed names its plant, an entities.json entity", seeds.Count > 0 && noPlant.Count == 0,
             seeds.Count == 0 ? "no seeds in items.json" : Sample(noPlant));
@@ -1916,8 +1928,11 @@ public static class OniExportCheck
             string path = Path.Combine(exportDir, "database", file[0]);
             if (!File.Exists(path)) continue;
             var list = ((Load(path) as JObject ?? new JObject())[file[1]] as JArray ?? new JArray()).OfType<JObject>().ToList();
+            // Paired, the image named after the id, and the rect the sidecar holds for it.
             var mismatched = list.Where(e => (Str(e["image"]) != null) != (e["imageRect"] is JObject)
-                || (Str(e["image"]) != null && rects[Str(e["id"])] == null)).Select(e => Str(e["id"])).ToList();
+                || (Str(e["image"]) != null && (rects[Str(e["id"])] == null
+                    || Str(e["image"]) != "facade_image/" + Str(e["id"]) + ".png"
+                    || !SameRect(e["imageRect"], rects[Str(e["id"])])))).Select(e => Str(e["id"])).ToList();
             int rendered = list.Count(e => Str(e["image"]) != null);
             r.Add("invariant", file[0] + " image and imageRect come together, from facade_image_rects.json", mismatched.Count == 0, Sample(mismatched));
             r.Out.Add(new OniCheck { Group = "info", Name = file[0] + " entries without a hi-res render", Status = "PASS",

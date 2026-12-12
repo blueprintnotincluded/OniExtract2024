@@ -84,6 +84,8 @@ namespace OniExtract2024.building
         private static readonly Dictionary<string, BuildingImageReportEntry> FacadeReport =
             new Dictionary<string, BuildingImageReportEntry>();
         private static int facadesRendered, stagesRendered, permitsSkipped;
+        // False when the skin and artwork pass kept the previous renders (see RenderPermits).
+        private static bool permitsRan;
 
         public static void Start()
         {
@@ -312,9 +314,10 @@ namespace OniExtract2024.building
                     if (kv.Value.canvasGrownEdges != null) grown++;
                 }
                 bool reportWritten = BuildingImageReport.ReplaceAll(Report);
-                bool facadesWritten = FacadeImageRectStore.ReplaceAll(FacadeRects)
-                    & BuildingImageReport.ReplaceAll(FacadeReport, BuildingImageReport.FacadePersistPath);
-                PatchFacadeJson(FacadeRects);
+                bool facadesWritten = !permitsRan || (FacadeImageRectStore.ReplaceAll(FacadeRects)
+                    & BuildingImageReport.ReplaceAll(FacadeReport, BuildingImageReport.FacadePersistPath));
+                if (permitsRan)
+                    PatchFacadeJson(FacadeRects);
                 Debug.Log("OniExtract: skin and artwork renders -> " + FacadeImageRectStore.ImageDir + " ("
                     + facadesRendered + " skins, " + stagesRendered + " artworks, " + permitsSkipped + " skipped)");
                 foreach (var kv in FacadeReport)
@@ -517,6 +520,23 @@ namespace OniExtract2024.building
         {
             facadesRendered = stagesRendered = permitsSkipped = 0;
             string dir = FacadeImageRectStore.ImageDir;
+            // Drop the previous rects before touching a PNG: if the sweep stops part-way (the colony
+            // unloads, a write fails), the game-data export then finds new PNGs with no rects and
+            // links nothing, rather than a new PNG with an old rect. Without that, keep the old set.
+            permitsRan = false;
+            try
+            {
+                if (File.Exists(FacadeImageRectStore.PersistPath))
+                    File.Delete(FacadeImageRectStore.PersistPath);
+                permitsRan = true;
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("OniExtract: could not clear " + FacadeImageRectStore.PersistPath
+                    + ", so the previous skin and artwork renders are kept: " + e.Message);
+            }
+            if (!permitsRan)
+                yield break;
             if (Directory.Exists(dir))
                 foreach (string stale in Directory.GetFiles(dir, "*.png"))
                     File.Delete(stale);
