@@ -188,6 +188,24 @@ website does not read it. It exists so that the diff between two exports explain
 "its pose went from `working_loop` to `on`" instead of a pixel diff that renders' jitter can
 fool. Read it first when an image changed.
 
+## Skins and artworks
+
+After the buildings, terrain features and plants, the sweep draws every building skin
+(`Db.GetBuildingFacades`) and every artwork (`Db.GetArtableStages`) to
+`export/facade_image/{permit id}.png` (`RenderPermits`). A building the sweep spawns is spawned
+again and dressed the way the game dresses it, `BuildingFacade.ApplyBuildingFacade` or
+`Artable.SetStage`; both components re-apply what they hold in `OnSpawn`, so the order does not
+matter. A building drawn art-only is drawn art-only with the skin's or artwork's kanim. An
+artwork is posed in its own `anim` (`pose` = `given`); a skin is posed as its building is, since
+its kanim carries the building's anim names. The snapshotter's `outputName` names the PNG and
+keys the rect and report entry by permit id instead of prefab.
+
+The rects follow the same decoupling as `uiImageRect` below: `FacadeImageRectStore` writes
+`facade_image_rects.json`, the game-data export reads it into `building_facades.json` and
+`artable_stages.json` (`image` + `imageRect`) and prunes renders of permits no longer loaded,
+and the sweep also patches those two files directly. `facade_image_report.json` is the report
+for these renders.
+
 ## Buildings that cannot be spawned are rendered art-only
 
 Some buildings crash or corrupt state when spawned outside their normal context: rocket modules

@@ -23,8 +23,15 @@ namespace OniExtract2024.building
             NullValueHandling = NullValueHandling.Ignore,
         };
 
+        // The same report for the skin and artwork renders, keyed by permit id.
+        public static string FacadePersistPath =>
+            Path.Combine(Util.RootFolder(), "export", "facade_image_report.json");
+
         public static bool ReplaceAll(IDictionary<string, BuildingImageReportEntry> entries) =>
-            Write(new SortedDictionary<string, BuildingImageReportEntry>(entries, StringComparer.Ordinal));
+            ReplaceAll(entries, PersistPath);
+
+        public static bool ReplaceAll(IDictionary<string, BuildingImageReportEntry> entries, string path) =>
+            Write(new SortedDictionary<string, BuildingImageReportEntry>(entries, StringComparer.Ordinal), path);
 
         public static bool Merge(string prefabId, BuildingImageReportEntry entry)
         {
@@ -44,20 +51,20 @@ namespace OniExtract2024.building
                 Debug.LogWarning("OniExtract: could not read " + PersistPath + ", rewriting it with one entry: " + e.Message);
             }
             all[prefabId] = entry;
-            return Write(all);
+            return Write(all, PersistPath);
         }
 
-        private static bool Write(SortedDictionary<string, BuildingImageReportEntry> entries)
+        private static bool Write(SortedDictionary<string, BuildingImageReportEntry> entries, string path)
         {
             try
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(PersistPath));
-                File.WriteAllText(PersistPath, JsonConvert.SerializeObject(entries, Settings));
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                File.WriteAllText(path, JsonConvert.SerializeObject(entries, Settings));
                 return true;
             }
             catch (Exception e)
             {
-                Debug.LogWarning("OniExtract: failed to write " + PersistPath + ": " + e);
+                Debug.LogWarning("OniExtract: failed to write " + path + ": " + e);
                 return false;
             }
         }

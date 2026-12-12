@@ -6,6 +6,7 @@ using Database;
 using Newtonsoft.Json;
 using STRINGS;
 using UnityEngine;
+using OniExtract2024.building;
 using Path = System.IO.Path;
 
 namespace OniExtract2024
@@ -19,6 +20,7 @@ namespace OniExtract2024
     {
         public static void Run()
         {
+            Rects = FacadeImageRectStore.Load();
             var facades = new ExportBuildingFacades();
             foreach (BuildingFacadeResource f in Db.GetBuildingFacades().resources)
             {
@@ -53,6 +55,14 @@ namespace OniExtract2024
             stages.stages.Sort((a, b) => string.CompareOrdinal(a.id, b.id));
             stages.ExportJsonFile();
 
+            // Renders of skins and artworks no longer loaded (a mod since disabled) go too.
+            var loaded = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var f in Db.GetBuildingFacades().resources) if (f != null) loaded.Add(f.Id);
+            foreach (var s in Db.GetArtableStages().resources) if (s != null) loaded.Add(s.id);
+            int pruned = FacadeImageRectStore.PruneTo(loaded);
+            if (pruned > 0)
+                Debug.Log("OniExtract: pruned " + pruned + " stale skin and artwork renders.");
+
             Debug.Log("OniExtract: " + facades.facades.Count + " building facades ("
                 + facades.facades.Count(f => f.sprite == null) + " without an icon), " + stages.stages.Count
                 + " artable stages (" + stages.stages.Count(s => s.sprite == null) + " without an icon).");
@@ -64,6 +74,24 @@ namespace OniExtract2024
         {
             string rel = "ui_image_facade/" + permitSetId + "/" + ExportUISprite.GetFacadeUIImageFileName(permit) + ".png";
             return File.Exists(Path.Combine(Util.RootFolder(), "export", rel)) ? rel : null;
+        }
+
+        // facade_image_rects.json, read once per run.
+        private static Dictionary<string, UiImageRect> Rects = new Dictionary<string, UiImageRect>();
+
+        // The hi-res render of a skin or artwork and its rect, when the building-image tool made
+        // one: both or neither.
+        internal static void Render(string id, out string image, out UiImageRect? rect)
+        {
+            image = null;
+            rect = null;
+            if (!Rects.TryGetValue(id, out UiImageRect r))
+                return;
+            string rel = "facade_image/" + id + ".png";
+            if (!File.Exists(Path.Combine(Util.RootFolder(), "export", rel)))
+                return;
+            image = rel;
+            rect = r;
         }
 
         internal static List<string> OrNull(string[] ids)
@@ -109,6 +137,12 @@ namespace OniExtract2024
         public Dictionary<string, string> data;
         // The icon, relative to the export folder; null when the UI sprites step wrote none.
         public string sprite;
+        // The hi-res render (facade_image/{id}.png, from Export Building Images) and its rect in
+        // the uiImageRect convention; both omitted until that tool has run.
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public string image;
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public UiImageRect? imageRect;
 
         public OutBuildingFacade(BuildingFacadeResource f)
         {
@@ -123,6 +157,7 @@ namespace OniExtract2024
             interactAnims = f.InteractFile != null && f.InteractFile.Count > 0 ? f.InteractFile : null;
             data = f.Data != null && f.Data.Count > 0 ? f.Data : null;
             sprite = ExportFacades.SpritePath(Db.Get().Permits.BuildingFacades.Id, f);
+            ExportFacades.Render(id, out image, out imageRect);
         }
     }
 
@@ -154,6 +189,10 @@ namespace OniExtract2024
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public string symbolName;
         public string sprite;
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public string image;
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public UiImageRect? imageRect;
 
         public OutArtableStage(ArtableStage s)
         {
@@ -172,6 +211,7 @@ namespace OniExtract2024
             anim = s.anim;
             symbolName = string.IsNullOrEmpty(s.symbolName) ? null : s.symbolName;
             sprite = ExportFacades.SpritePath(Db.Get().Permits.ArtableStages.Id, s);
+            ExportFacades.Render(id, out image, out imageRect);
         }
     }
 }
