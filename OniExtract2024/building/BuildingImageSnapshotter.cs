@@ -52,18 +52,20 @@ namespace OniExtract2024.building
         // standard building box (a hanging plant, a tree with its canopy); null for standard.
         // `report` receives how the image was made, keyed like `rects`; `render` says whether
         // this object is a real spawn or an art-only stand-in; `plant` poses it with the plant
-        // rule (PlantPose) instead of the building one (ActivePose).
+        // rule (PlantPose) instead of the building one (ActivePose). `outputName` names the PNG and
+        // keys `rects` and `report` in place of the prefab (a skin or artwork, by its permit id);
+        // `anim` poses that anim instead of choosing one (an artwork's own anim).
         public void StartExport(string outputDir, IDictionary<string, UiImageRect> rects = null,
             int cellW = -1, int cellH = -1,
             IDictionary<string, BuildingImageReportEntry> report = null, string render = "spawned",
-            CellBox? footprint = null, bool plant = false)
+            CellBox? footprint = null, bool plant = false, string outputName = null, string anim = null)
         {
-            StartCoroutine(DoExport(outputDir, rects, cellW, cellH, report, render, footprint, plant));
+            StartCoroutine(DoExport(outputDir, rects, cellW, cellH, report, render, footprint, plant, outputName, anim));
         }
 
         private IEnumerator DoExport(string outputDir, IDictionary<string, UiImageRect> rects,
             int cellW, int cellH, IDictionary<string, BuildingImageReportEntry> report, string render,
-            CellBox? footprint, bool plant)
+            CellBox? footprint, bool plant, string outputName, string anim)
         {
             yield return new WaitForSecondsRealtime(0.1f);
 
@@ -74,18 +76,27 @@ namespace OniExtract2024.building
 
                 if (kpid != null && kbac != null)
                 {
-                    string pose = plant
-                        ? PosePlant(kbac, kpid.PrefabTag.Name, out var considered)
-                        : PoseActive(kbac, kpid.PrefabTag.Name, cellW, cellH, out considered);
+                    string key = outputName ?? kpid.PrefabTag.Name;
+                    SortedDictionary<string, PoseCandidate> considered = null;
+                    string pose;
+                    if (anim != null)
+                    {
+                        PoseController(kbac, anim, -1);
+                        pose = "given";
+                    }
+                    else
+                        pose = plant
+                            ? PosePlant(kbac, kpid.PrefabTag.Name, out considered)
+                            : PoseActive(kbac, kpid.PrefabTag.Name, cellW, cellH, out considered);
                     // Stand-ins a canopy added (PlantCanopy) are posed after the root, each in
                     // its own anim; a child controller is otherwise never driven, since that
                     // stamps a copy of the root's art at the child's offset.
                     foreach (var standIn in GetComponentsInChildren<PosedStandIn>())
                         PoseController(standIn.GetComponent<KBatchedAnimController>(), standIn.anim, standIn.frame);
                     var entry = RenderAndWrite(gameObject, outputDir, rects, cellW, cellH,
-                        artOnly: render == "artOnly", footprintBox: footprint);
+                        artOnly: render == "artOnly", footprintBox: footprint, outputName: outputName);
                     if (entry == null)
-                        Debug.LogWarning("OniExtract: " + kpid.PrefabTag.Name + " (" + render + ") drew nothing; "
+                        Debug.LogWarning("OniExtract: " + key + " (" + render + ") drew nothing; "
                             + string.Join("; ", GetComponentsInChildren<KBatchedAnimController>(true)
                                 .Select(BuildingKanimRenderer.Describe).ToArray()));
                     if (entry != null && report != null)
@@ -93,7 +104,7 @@ namespace OniExtract2024.building
                         entry.pose = pose;
                         entry.render = render;
                         entry.candidates = considered;
-                        report[kpid.PrefabTag.Name] = entry;
+                        report[key] = entry;
                     }
                 }
             }
@@ -120,11 +131,11 @@ namespace OniExtract2024.building
         // features); pass -1 to derive it from the Building as usual. footprintBox places it
         // when it is not the standard building box about the object's cell (plants); it takes
         // precedence over the cell sizes. artOnly marks a stand-in that never ran OnSpawn (see
-        // PrepareForSnapshot).
+        // PrepareForSnapshot). outputName names the PNG and keys the rect instead of the prefab.
         public static BuildingImageReportEntry RenderAndWrite(GameObject go, string outputDir,
             IDictionary<string, UiImageRect> rects = null,
             int overrideCellW = -1, int overrideCellH = -1, bool artOnly = false,
-            CellBox? footprintBox = null)
+            CellBox? footprintBox = null, string outputName = null)
         {
             var kpid = go.GetComponent<KPrefabID>();
             if (kpid == null) return null;
@@ -170,17 +181,18 @@ namespace OniExtract2024.building
             cropped.Apply();
 
             Directory.CreateDirectory(outputDir);
-            string fileName = ExportUISprite.GetFormatedUIImageFileName(kpid);
+            string fileName = outputName ?? ExportUISprite.GetFormatedUIImageFileName(kpid);
+            string key = outputName ?? kpid.PrefabTag.Name;
             string filePath = Path.Combine(outputDir, fileName + ".png");
             File.WriteAllBytes(filePath, cropped.EncodeToPNG());
             UnityEngine.Object.Destroy(cropped);
             Debug.Log("OniExtract: building image -> " + filePath);
             if (touched != CanvasEdge.None)
-                Debug.LogWarning("OniExtract: building image for " + kpid.PrefabTag.Name + " is clipped: its art reaches the "
+                Debug.LogWarning("OniExtract: building image for " + key + " is clipped: its art reaches the "
                     + string.Join(", ", RenderCanvas.EdgeNames(touched)) + " edge of a " + canvas.Width + "x" + canvas.Height + " canvas.");
 
             if (rects != null)
-                rects[kpid.PrefabTag.Name] = canvas.RectOf(minX, minY, cw, ch);
+                rects[key] = canvas.RectOf(minX, minY, cw, ch);
 
             return new BuildingImageReportEntry
             {

@@ -1,8 +1,8 @@
 # OniExtract2024 — Export Schema Reference
 
 Field-level reference for the 15 JSON files written by the game-data export, plus the
-sidecars at the export root: `ui_image_rects.json` and `building_image_report.json` from the
-building-image tool, `connection_sprite_cells.json` from the connection-sprite tool. For the
+sidecars at the export root: `ui_image_rects.json`, `building_image_report.json`,
+`facade_image_rects.json` and `facade_image_report.json` from the building-image tool, `connection_sprite_cells.json` from the connection-sprite tool. For the
 overall output layout and the connection-sprite tool, see [README.md](../README.md).
 
 Documented against game version **U59-737790-SCA**, 4 active DLCs (includes `EXPANSION1_ID` —
@@ -11,8 +11,10 @@ Export path: `%USERPROFILE%\Documents\Klei\OxygenNotIncluded\export\database\`
 
 The export is written in place, and each tool prunes its output to the prefabs loaded when it
 ran: the game-data export removes every `ui_image/` PNG and every `ui_image_rects.json` entry
-that no loaded prefab accounts for, rewrites `category_icons/` from scratch, the building-image tool replaces `ui_image_rects.json`
-and `building_image_report.json` with what it measured, and the connection-sprite tool clears
+that no loaded prefab accounts for, and every `facade_image/` PNG and `facade_image_rects.json`
+entry no loaded skin or artwork accounts for, rewrites `category_icons/` from scratch, the
+building-image tool replaces `ui_image_rects.json`, `building_image_report.json`, `facade_image/`,
+`facade_image_rects.json` and `facade_image_report.json` with what it measured, and the connection-sprite tool clears
 `connection_sprites/` and `connection_sprite_cells.json` before it writes. A building from a mod that has since been disabled leaves nothing behind, so the
 output describes exactly the game that produced it.
 
@@ -51,7 +53,9 @@ one) register through the same call and come out the same way. Sorted by `id`.
       "animFile": "painting_art_a_kanim",
       "anim": "art_a",
       "symbolName": "canvas",             // omitted when the stage names none
-      "sprite": "ui_image_facade/ArtableStages/Canvas_Bad.png"  // null when no icon was written
+      "sprite": "ui_image_facade/ArtableStages/Canvas_Bad.png", // null when no icon was written
+      "image": "facade_image/Canvas_Bad.png",                   // omitted until path 2 has run
+      "imageRect": { "x": 0, "y": 0, "w": 2, "h": 2 }           // with image; uiImageRect convention
     }
   ]
 }
@@ -60,6 +64,7 @@ one) register through the same call and come out the same way. Sorted by `id`.
 `sprite` is relative to the export folder: the icon the game-data export writes to
 `ui_image_facade/` (`PermitResource.GetPermitPresentationInfo().sprite`, the artwork's own
 kanim). Its file name follows the `SaveUIFileName` option, so `sprite` is the way to find it.
+`image` and `imageRect` are the artwork's hi-res render: see [facade_image_rects.json](#facade_image_rectsjson).
 
 ---
 
@@ -499,7 +504,9 @@ way. Sorted by `id`.
       "animFile": "bed_canopy_kanim",     // the kanim the skin swaps in for the building's own
       "interactAnims": { "...": "..." },  // workable kanims it swaps too; omitted when none
       "data": { "...": "..." },           // BuildingFacadeResource.Data; omitted when none
-      "sprite": "ui_image_facade/BuildingFacades/Bed_canopy.png"  // null when no icon was written
+      "sprite": "ui_image_facade/BuildingFacades/Bed_canopy.png", // null when no icon was written
+      "image": "facade_image/Bed_canopy.png",                     // omitted until path 2 has run
+      "imageRect": { "x": -0.1, "y": 0, "w": 2.2, "h": 2.05 }     // with image; uiImageRect convention
     }
   ]
 }
@@ -507,7 +514,8 @@ way. Sorted by `id`.
 
 `sprite` is the icon in `ui_image_facade/`, the folder the game-data export has always written
 and the website has not read until now. These are the game's inventory icons, not renders at the
-200 px/cell scale of `ui_image/`.
+200 px/cell scale of `ui_image/`. `image` and `imageRect` are the hi-res render at that scale: see
+[facade_image_rects.json](#facade_image_rectsjson).
 
 Spot checks (Test-Export, "facades"): every entry of both files is for a building in
 `building.json` and has its icon on disk; `Bed_canopy` skins `Bed`; `Canvas_Bad` is a `Bad`
@@ -1212,7 +1220,7 @@ clipping and containment without decoding images.
 | Field | Meaning |
 |---|---|
 | `anim`, `frame`, `frameCount` | The root controller's anim, the 0-based frame rendered, and its frame count. `anim` is omitted when the controller had none. |
-| `pose` | `auto` (chosen by `ActivePose.Choose` for a building, by the plant's own grown anim or `PlantPose.Choose` for a plant), `override` (from `pose_overrides.json` or `BuildingPoseOverrides`), or `default` (no anim scored, so the one it spawned with). |
+| `pose` | `auto` (chosen by `ActivePose.Choose` for a building, by the plant's own grown anim or `PlantPose.Choose` for a plant), `override` (from `pose_overrides.json` or `BuildingPoseOverrides`), or `default` (no anim scored, so the one it spawned with). In `facade_image_report.json`, also `given`: an artwork, posed in its own anim. |
 | `render` | `spawned` (a real instance) or `artOnly` (its kanim on an effect entity; buildings that cannot be spawned safely). Every plant is `spawned`; a tree's branch stand-ins are drawn into the trunk's image and have no entry of their own. |
 | `canvasPx` | The canvas the opaque crop was taken from, in pixels at 200 px/cell. |
 | `animBBoxCells` | The box the drawn controllers' anims cover, over every frame, in `uiImageRect`'s space: cells, footprint-relative, bottom-left origin, `+y` up. Measured from the frames' geometry (each drawn element's symbol box through its transform) for the root controller and its children (meters, foreground layers, arms), falling back to the game's authored half-extent (`KAnim.Anim.unScaledSize`, symmetric about the anim origin) for a controller where no element resolves. Art past it comes from something the box cannot see, such as the surroundings. Omitted when nothing gives a usable box. |
@@ -1222,6 +1230,39 @@ clipping and containment without decoding images.
 
 Replaced on every full run of the tool; the pose inspector's single-building touch-up merges
 its one entry.
+
+---
+
+## facade_image_rects.json
+
+At the export root, written by the in-game building-image tool (path 2) together with one PNG
+per skin and artwork in `export/facade_image/{id}.png`, `id` being the entry's `id` in
+`building_facades.json` or `artable_stages.json` (permit ids are unique across both). Each render
+is the building drawn wearing that skin, or showing that artwork, on the same canvas rules and at
+the same 200 px/cell as its default image in `ui_image/`, so the website can draw a skinned
+building at the same scale. Shape and meaning as `ui_image_rects.json`: `id -> {x, y, w, h}`,
+cells, relative to the building's footprint.
+
+How each is made:
+
+- A building the sweep spawns is spawned again, and the skin applied as the game applies it
+  (`BuildingFacade.ApplyBuildingFacade`) or the artwork set (`Artable.SetStage`). A building the
+  sweep draws art-only is drawn art-only with the skin's or artwork's kanim.
+- An artwork is posed in its own `anim`. A skin is posed as its building is (`pose_overrides.json`,
+  then `ActivePose`), since a skin's kanim carries the building's anim names.
+
+The game-data export (path 1) copies each rect into `building_facades.json` /
+`artable_stages.json` as `imageRect`, with `image` beside it, only when the PNG is there too, and
+prunes the rects and PNGs of skins and artworks no longer loaded. A skin or artwork that could
+not be rendered has neither field: fall back to `sprite`. Path 2 also patches both files directly,
+as it patches `uiImageRect` into `building.json`, so no second path-1 run is needed.
+
+`facade_image_report.json`, beside it, is `building_image_report.json` for these renders, keyed
+the same way; `pose` is `given` for an artwork. Diagnostic: the website does not read it.
+
+Spot checks (Test-Export, "facades"): every rect has its PNG at the same aspect and every PNG
+its rect; no render is clipped; `image` and `imageRect` come together and match the sidecar;
+`Bed_canopy` and `Canvas_Bad` have renders.
 
 ---
 

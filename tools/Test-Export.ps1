@@ -115,9 +115,9 @@ $GameLibs = Resolve-FullPath $GameLibs
 
 # What an export consists of. `images\` and building.pre-mod-merge.json, which older runs left
 # in the same folder, are not written by the current mod and are left out.
-$exportDirs = @('database', 'ui_image', 'ui_image_facade', 'connection_sprites', 'category_icons')
-$exportFiles = @('ui_image_rects.json', 'pose_overrides.json', 'connection_sprite_cells.json', 'building_image_report.json')
-$imageDirs = @('ui_image', 'ui_image_facade', 'connection_sprites', 'category_icons')
+$exportDirs = @('database', 'ui_image', 'ui_image_facade', 'facade_image', 'connection_sprites', 'category_icons')
+$exportFiles = @('ui_image_rects.json', 'pose_overrides.json', 'connection_sprite_cells.json', 'building_image_report.json', 'facade_image_rects.json', 'facade_image_report.json')
+$imageDirs = @('ui_image', 'ui_image_facade', 'facade_image', 'connection_sprites', 'category_icons')
 
 if (-not (Test-Path (Join-Path $ExportDir 'database\building.json'))) {
     throw "No database\building.json under $ExportDir -- wrong -ExportDir, or Export Game Data has not been run."
@@ -1457,6 +1457,7 @@ public static class OniExportCheck
         r.On(A, "WaterTrap", "no operationRange", b => Area(b, "operationRange") != null ? "has an operationRange" : null);
 
         CheckFacades(r, exportDir);
+        CheckFacadeImages(r, exportDir, allowPartial);
 
         return r.Out;
     }
@@ -1496,6 +1497,56 @@ public static class OniExportCheck
                 FacadeIs(r, list, "CanvasTall_Good10", e => Str(e["prefabId"]) == "CanvasTall" && Str(e["quality"]) == "Great" ? null : "entry is " + Short(e));
             }
         }
+    }
+
+    // The skin and artwork renders (path 2): facade_image/{id}.png with a rect in
+    // facade_image_rects.json for each, and building_facades.json / artable_stages.json pointing
+    // at them.
+    static void CheckFacadeImages(Run r, string exportDir, bool allowPartial)
+    {
+        const string G = "facades";
+        string rectsPath = Path.Combine(exportDir, "facade_image_rects.json");
+        if (!File.Exists(rectsPath))
+        {
+            r.Missing("facade_image_rects.json is present", "absent: written by the building-image tool since 2026-12", allowPartial);
+            return;
+        }
+        var rects = Load(rectsPath) as JObject ?? new JObject();
+        string dir = Path.Combine(exportDir, "facade_image");
+        var bad = new List<string>();
+        foreach (var p in rects.Properties())
+        {
+            string detail;
+            if (!RectMatchesPng(p.Value, Path.Combine(dir, p.Name + ".png"), out detail)) bad.Add(p.Name + " (" + detail + ")");
+        }
+        var orphans = Directory.Exists(dir)
+            ? Directory.GetFiles(dir, "*.png").Select(f => Path.GetFileNameWithoutExtension(f)).Where(n => rects[n] == null).ToList()
+            : new List<string>();
+        r.Add("invariant", "every facade_image_rects.json rect has its PNG, same aspect", bad.Count == 0, Sample(bad));
+        r.Add("invariant", "every facade_image PNG has a rect", orphans.Count == 0, Sample(orphans));
+
+        string reportPath = Path.Combine(exportDir, "facade_image_report.json");
+        var report = File.Exists(reportPath) ? Load(reportPath) as JObject : null;
+        var clipped = report == null ? new List<string>()
+            : report.Properties().Where(p => IsTrue(p.Value["clipped"])).Select(p => p.Name).ToList();
+        r.Add("invariant", "no skin or artwork render is clipped", report != null && clipped.Count == 0,
+            report == null ? "facade_image_report.json is absent" : Sample(clipped));
+
+        foreach (var file in new[] { new[] { "building_facades.json", "facades" }, new[] { "artable_stages.json", "stages" } })
+        {
+            string path = Path.Combine(exportDir, "database", file[0]);
+            if (!File.Exists(path)) continue;
+            var list = ((Load(path) as JObject ?? new JObject())[file[1]] as JArray ?? new JArray()).OfType<JObject>().ToList();
+            var mismatched = list.Where(e => (Str(e["image"]) != null) != (e["imageRect"] is JObject)
+                || (Str(e["image"]) != null && rects[Str(e["id"])] == null)).Select(e => Str(e["id"])).ToList();
+            int rendered = list.Count(e => Str(e["image"]) != null);
+            r.Add("invariant", file[0] + " image and imageRect come together, from facade_image_rects.json", mismatched.Count == 0, Sample(mismatched));
+            r.Out.Add(new OniCheck { Group = "info", Name = file[0] + " entries without a hi-res render", Status = "PASS",
+                Detail = (list.Count - rendered) + " of " + list.Count + ": "
+                    + Sample(list.Where(e => Str(e["image"]) == null).Select(e => Str(e["id"])).ToList()) });
+        }
+        foreach (string id in new[] { "Bed_canopy", "Canvas_Bad" })
+            r.Add(G, id + " has a hi-res render", rects[id] != null && File.Exists(Path.Combine(dir, id + ".png")), "no rect or PNG");
     }
 
     static void FacadeIs(Run r, List<JObject> list, string id, Func<JObject, string> test)

@@ -76,7 +76,7 @@ a crash in the export is not a crash in the loading screen.
 | # | Path | Trigger | Writes |
 |---|---|---|---|
 | 1 | Game data | Manual: load any colony, **Esc** → *Export Game Data* | 15 JSON files in `export/database/` (skins and artworks included), one PNG per building/item in `export/ui_image/`, skin and artwork icons in `export/ui_image_facade/`, one per build-menu tab in `export/category_icons/` |
-| 2 | Building images | Manual: load any colony, **Esc** → *Export Building Images* | Re-renders buildings, terrain features (geysers, vents, volcanoes) and plants at 200 px/cell, **overwriting** path 1's low-res icons; writes `uiImageRect` and `export/building_image_report.json` |
+| 2 | Building images | Manual: load any colony, **Esc** → *Export Building Images* | Re-renders buildings, terrain features (geysers, vents, volcanoes) and plants at 200 px/cell, **overwriting** path 1's low-res icons; writes `uiImageRect` and `export/building_image_report.json`; renders every skin and artwork to `export/facade_image/` with `facade_image_rects.json` and `facade_image_report.json` |
 | 3 | Connection sprites | Manual: load any colony, **Esc** → *Export Connection Sprites* | `export/connection_sprites/{prefabId}/{0..15}.png` and `export/connection_sprite_cells.json` |
 
 Path 1 authors `building.json` from scratch every time it runs. Run 1 before 2: path 2 patches
@@ -84,7 +84,8 @@ Path 1 authors `building.json` from scratch every time it runs. Run 1 before 2: 
 
 The export folder is written in place, so each path prunes its output to the prefabs loaded
 when it ran: path 1 deletes `ui_image/` PNGs and `ui_image_rects.json` entries no loaded prefab
-accounts for, path 2 replaces `ui_image_rects.json` and `building_image_report.json` with what it
+accounts for (and `facade_image/` renders no loaded skin or artwork does), path 2 replaces
+`ui_image_rects.json`, `building_image_report.json` and the skin and artwork renders with what it
 measured, and path 3 clears `connection_sprites/` and `connection_sprite_cells.json` before
 writing. Otherwise a disabled mod's buildings would ship as current.
 

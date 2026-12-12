@@ -201,6 +201,7 @@
     <Compile Include="building\ExportBuildingImages.cs" />
     <Compile Include="building\BuildingImageSnapshotter.cs" />
     <Compile Include="building\BuildingPoseOverrides.cs" />
+    <Compile Include="building\FacadeImageRectStore.cs" />
     <Compile Include="building\UiImageRectStore.cs" />
     <Compile Include="building\BuildingImageReport.cs" />
     <Compile Include="building\SpawnArea.cs" />
