@@ -8,9 +8,10 @@ namespace OniExtract2024.utils
 {
     // Finds the "STRINGS.*" key of a game string from its text, for interface members that
     // return a plain string (IActivationRangeTarget's labels, IThresholdSwitch's tooltips) where
-    // the LocString it came from is already gone. Built once from every static LocString field in
-    // the STRINGS namespace of the loaded assemblies (game and mods), keyed by the text the
-    // player sees.
+    // the LocString it came from is already gone. Built once from the game's static LocString
+    // fields under the STRINGS roots that po_string.json exports (ExportPOString's dictionaries),
+    // keyed by the text the player sees, so every key it returns resolves in po_string.json. A
+    // mod's own strings are left out: they are not in po_string.json.
     public static class StringKeyIndex
     {
         private static Dictionary<string, List<string>> keysByText;
@@ -37,49 +38,70 @@ namespace OniExtract2024.utils
         }
 
         // The key a LocString carries (set by LocString.CreateLocStringKeys when the game loads
-        // its strings), or null.
+        // its strings), or null, also when the key is not under a root po_string.json exports
+        // (a mod's own strings).
         public static string KeyOf(LocString s)
         {
             if (s == null) return null;
             string key = s.key.String;
-            return string.IsNullOrEmpty(key) ? null : key;
+            if (string.IsNullOrEmpty(key)) return null;
+            string[] parts = key.Split('.');
+            return parts.Length > 2 && parts[0] == "STRINGS" && ExportedRoots.Contains(parts[1]) ? key : null;
+        }
+
+        // The STRINGS roots po_string.json has a dictionary for: ExportPOString's dictionary fields.
+        private static HashSet<string> exportedRoots;
+        private static HashSet<string> ExportedRoots
+        {
+            get
+            {
+                if (exportedRoots == null)
+                    exportedRoots = new HashSet<string>(typeof(ExportPOString)
+                        .GetFields(BindingFlags.Public | BindingFlags.Instance)
+                        .Where(f => f.FieldType == typeof(Dictionary<string, string>))
+                        .Select(f => f.Name), StringComparer.Ordinal);
+                return exportedRoots;
+            }
         }
 
         private static void EnsureBuilt()
         {
             if (keysByText != null) return;
             var index = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-            foreach (Assembly a in AppDomain.CurrentDomain.GetAssemblies())
+            Assembly game = typeof(STRINGS.UI).Assembly;
+            Type[] types;
+            try { types = game.GetTypes(); }
+            catch (ReflectionTypeLoadException e) { types = e.Types.Where(t => t != null).ToArray(); }
+            foreach (Type t in types)
             {
-                if (a.IsDynamic) continue;
-                Type[] types;
-                try { types = a.GetTypes(); }
-                catch (ReflectionTypeLoadException e) { types = e.Types.Where(t => t != null).ToArray(); }
-                catch (Exception) { continue; }
-                foreach (Type t in types)
+                if (t.Namespace != "STRINGS" || !ExportedRoots.Contains(RootOf(t).Name)) continue;
+                foreach (FieldInfo f in t.GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly))
                 {
-                    if (t.Namespace != "STRINGS") continue;
-                    foreach (FieldInfo f in t.GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly))
+                    if (f.FieldType != typeof(LocString)) continue;
+                    try
                     {
-                        if (f.FieldType != typeof(LocString)) continue;
-                        try
-                        {
-                            var loc = f.GetValue(null) as LocString;
-                            string key = KeyOf(loc) ?? PathOf(t, f);
-                            string text = loc == null ? null : loc.ToString();
-                            if (string.IsNullOrEmpty(text)) continue;
-                            List<string> list;
-                            if (!index.TryGetValue(text, out list)) index[text] = list = new List<string>();
-                            if (!list.Contains(key)) list.Add(key);
-                        }
-                        catch (Exception e)
-                        {
-                            Debug.LogWarning("OniExtract: string " + t.FullName + "." + f.Name + " unreadable: " + e.Message);
-                        }
+                        var loc = f.GetValue(null) as LocString;
+                        string key = KeyOf(loc) ?? PathOf(t, f);
+                        string text = loc == null ? null : loc.ToString();
+                        if (string.IsNullOrEmpty(text)) continue;
+                        List<string> list;
+                        if (!index.TryGetValue(text, out list)) index[text] = list = new List<string>();
+                        if (!list.Contains(key)) list.Add(key);
+                    }
+                    catch (Exception e)
+                    {
+                        Debug.LogWarning("OniExtract: string " + t.FullName + "." + f.Name + " unreadable: " + e.Message);
                     }
                 }
             }
             keysByText = index;
+        }
+
+        // The outermost type a nested STRINGS type is declared in (STRINGS.UI for UI.UISIDESCREENS).
+        private static Type RootOf(Type t)
+        {
+            while (t.DeclaringType != null) t = t.DeclaringType;
+            return t;
         }
 
         // STRINGS.UI.UISIDESCREENS.X.Y from the nesting of the declaring types.

@@ -1503,6 +1503,7 @@ public static class OniExportCheck
         var excluded = new List<string>();
         var objectWithoutKey = new List<string>();
         var keyWithoutObject = new List<string>();
+        var notObject = new List<string>();
         var counts = new SortedDictionary<string, int>(StringComparer.Ordinal);
         foreach (var kv in r.ByName)
         {
@@ -1523,7 +1524,9 @@ public static class OniExportCheck
             var have = BlueprintKeys(b);
             foreach (var pair in KeyedObjects)
             {
-                bool hasObject = Has(b, pair[0]);
+                // A present field must be an object: null or a scalar is not the facts behind a key.
+                bool hasObject = b[pair[0]] is JObject;
+                if (Has(b, pair[0]) && !hasObject) notObject.Add(kv.Key + "." + pair[0] + " = " + Short(b[pair[0]]));
                 bool hasKey = have.Contains(pair[1]);
                 if (hasObject && !hasKey) objectWithoutKey.Add(kv.Key + "." + pair[0]);
                 if (hasKey && !hasObject) keyWithoutObject.Add(kv.Key + "." + pair[0]);
@@ -1531,6 +1534,7 @@ public static class OniExportCheck
         }
         r.Add(B, "blueprintDataKeys is non-empty, distinct and in ordinal order", unsorted.Count == 0, Sample(unsorted));
         r.Add(B, "blueprintDataKeys never lists Prioritizable or UserNameable", excluded.Count == 0, Sample(excluded));
+        r.Add(B, "turboMode/suitLocker/thresholdSwitch/filterable/spaceHeater/activationRange are objects when present", notObject.Count == 0, Sample(notObject));
         r.Add(B, "every turboMode/suitLocker/thresholdSwitch/filterable/spaceHeater/activationRange has its key", objectWithoutKey.Count == 0, Sample(objectWithoutKey));
         r.Add(B, "every ITurboModeControl/SuitLocker/IThresholdSwitch/Filterable/SpaceHeater/IActivationRangeTarget key has its object", keyWithoutObject.Count == 0, Sample(keyWithoutObject));
         r.Out.Add(new OniCheck { Group = "info", Name = "blueprintDataKeys carriers per key", Status = "PASS",

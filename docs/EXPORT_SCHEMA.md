@@ -344,7 +344,8 @@ it with a static `Blueprints_ID()`.
 
 The facts behind individual keys, each omitted when the key does not apply. String keys are the
 game's full `STRINGS.*` keys; drop the leading `STRINGS.` to look one up in `po_string.json`
-(the first segment is the namespace dictionary).
+(the first segment is the namespace dictionary). A key is emitted only under a root `po_string.json`
+exports, so another mod's own strings get no key.
 
 - `turboMode` (`ITurboModeControl`, BlueprintsV2 7.8+, Value `{ IsTurboModeActive }`, always
   stored). Two implementers in U60, both needing no research or DLC beyond the building's own:
