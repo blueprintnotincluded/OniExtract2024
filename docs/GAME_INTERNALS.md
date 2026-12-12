@@ -184,10 +184,106 @@ bool HasSecondaryConduitType(ConduitType type)
 CellOffset GetSecondaryConduitOffset(ConduitType type)
 ```
 
-The secondary component is found by scanning `go.GetComponents<ISecondaryInput>()`.
-Because `ISecondaryInput` may not be a public interface in all game builds, the export
-code uses reflection to find any component with a matching `GetSecondaryConduitOffset`
-method, falling back to `(0,0)` with `isSecondary=true` if none is found.
+The same interfaces carry every conduit port that is not at the `BuildingDef`'s single
+`UtilityInputOffset` / `UtilityOutputOffset`, including ports on buildings whose def declares
+no conduit at all. The Spacefarer modules are the plainest case: `InputConduitType` and
+`OutputConduitType` are both `None`, and all four ports come from `RocketConduitSender` /
+`RocketConduitReceiver`.
+
+The export reads them as the game's own port icons do (`BuildingCellVisualizer.DefinePorts`):
+`go.GetComponents<ISecondaryInput>()` and `go.GetComponents<ISecondaryOutput>()` on the
+`BuildingComplete` prefab, calling the interface for each of gas, liquid and solid. Two things
+make any other route wrong:
+
+- **Most implementers implement the interface explicitly** (`bool
+  ISecondaryInput.HasSecondaryConduitType(...)`), so a lookup of the method by name on the
+  component type finds nothing. The export did that until 2026-12, and so exported no conduit
+  ports for the buildings in the table below marked †.
+- **The two interfaces declare the same two methods.** Only the interface type says whether a
+  port is an input or an output. The by-name lookup called every match an output, which turned
+  `ConduitPreferentialFlow`'s second input into an output.
+
+Their `ConduitConsumer` / `ConduitDispenser` is no help either: these components add it in
+`OnSpawn`, so it is not on the prefab.
+
+| Building | Component | Ports (offset from origin) |
+|---|---|---|
+| `HabitatModuleSmall` † | `RocketConduitSender` ×2, `RocketConduitReceiver` ×2 | gas in `(-1,0)`, gas out `(1,0)`, liquid in `(-1,1)`, liquid out `(1,1)` |
+| `HabitatModuleMedium` † | same | gas in `(-2,0)`, gas out `(2,0)`, liquid in `(-2,3)`, liquid out `(2,3)` |
+| `RocketInterior{Gas,Liquid}{Input,Output}Port` † | `RocketConduitSender` or `RocketConduitReceiver` | one port at `(0,0)` |
+| `WarpConduitSender` † | `WarpConduitSender` | gas in `(0,1)`, liquid in `(1,1)`, solid in `(2,1)` |
+| `WarpConduitReceiver` | `WarpConduitReceiver` | gas out `(-1,1)`, liquid out `(0,1)`, solid out `(1,1)` |
+| `RailGun` † | `RailGun` | solid in `(-1,0)`, liquid in `(0,0)`, gas in `(1,0)` |
+| `RailGunPayloadOpener` † | `RailGunPayloadOpener` | solid out `(-1,0)`, liquid out `(0,0)`, gas out `(1,0)` |
+| `JetSuitLocker` † (fuel port only) | `JetSuitLocker` | liquid in `(0,1)`, beside the def's gas in `(0,0)` |
+| `{Gas,Liquid}ConduitPreferentialFlow` | `ConduitPreferentialFlow` | second **input** `(0,1)` |
+| `{Gas,Liquid}ConduitOverflow` | `ConduitOverflow` | second output `(1,1)` |
+| `GasFilter` / `LiquidFilter` / `SolidFilter` | `ElementFilter` | filtered output `(0,0)` |
+
+**Expected warning.** `WarpConduitReceiverConfig` also adds a bare `ConduitSecondaryOutput`
+whose `portInfo` is never set, so each export logs three `OniExtract: WarpConduitReceiverComplete
+secondary … port not read` lines to `Player.log`. The receiver's real ports come from the
+`WarpConduitReceiver` component and are exported; the warning is the empty component.
+
+`tools/Test-Export.ps1` checks each row. `isSecondary` is `true` only when the building also has
+a primary port of the same type, which is when the game draws the port in its alternate colour;
+the first eight rows have no such port, so theirs are `false`.
+
+---
+
+## Radbolt ports
+
+Radbolts (`HighEnergyParticle` in code) travel through open cells, not a network, but a building
+still takes them in and fires them out at fixed cells, and the game draws those as ports. They
+are plain `BuildingDef` fields, exported as `HighEnergyParticleInput` /
+`HighEnergyParticleOutput` entries in `utilities[]`:
+
+| What | Source |
+|---|---|
+| Has an input / output | `BuildingDef.UseHighEnergyParticleInputPort` / `UseHighEnergyParticleOutputPort` |
+| Offset | `BuildingDef.HighEnergyParticleInputOffset` / `HighEnergyParticleOutputOffset` |
+| Output direction | `IHighEnergyParticleDirection.Direction` on the prefab (an `EightDirection`) |
+
+Do not key on the offsets: about a dozen unrelated configs (`InsulatedDoor`, `Shelf`,
+`WideFarmTile`, ...) assign them `(0,0)` without setting either flag.
+
+| Building | Input | Output | `direction` |
+|---|---|---|---|
+| `HighEnergyParticleSpawner` | — | `(0,1)` | player-set, prefab default |
+| `ManualHighEnergyParticleSpawner` | — | `(0,2)` | player-set, prefab default |
+| `DevHEPSpawner` | — | `(0,0)` | player-set, prefab default |
+| `HighEnergyParticleRedirector` | `(0,0)` | `(0,1)` | player-set, prefab default |
+| `HEPBridgeTile` | `(1,0)` | `(0,0)` | `Left`, turns with the building |
+| `HEPBattery` | `(0,1)` | `(0,2)` | none |
+| `NuclearResearchCenter`, `RailGun` | `(-2,1)` | — | |
+| `DiamondPress`, `AdvancedApothecary`, `TemporalTearOpener` | `(0,2)` | — | |
+| `HEPEngine` | `(0,3)` | — | |
+
+**The joint plate's direction is not on its prefab.** `HEPBridgeTileConfig` sets its
+`HighEnergyParticleRedirector.Direction` to `Right` at config time, then a `prefabSpawnFn`
+overwrites it from the placed building's `Rotatable` (`Neutral` → `Left`). The export works the
+unrotated direction out from the two port cells instead (`RadboltDirection.Through`), for any
+building tagged `GameTags.HEPPassThrough`.
+
+**Icons.** `BuildingCellVisualizerResources.Instance()` holds `highEnergyParticleInputIcon` and
+`highEnergyParticleOutputIcons[8]`, indexed by `(int)EightDirection`. The export writes them as
+`legend_high_energy_particles_input.png` and `legend_high_energy_particles_<direction>.png`
+(`up`, `upleft`, `left`, `downleft`, `down`, `downright`, `right`, `upright`), naming the files
+itself so they always match a port's `direction`. With no direction component the game draws
+index 0, `up`.
+
+---
+
+## Ports that are not exported
+
+- **Transit tube crossing** (`TravelTubeWallBridge`): `TravelTubeUtilityNetworkLink.link1` /
+  `link2` are its two tube ends. `ConnectionType` has no tube value.
+- **Ports on entities.** `utilities[]` exists only on buildings. The Bonbon Tree (`SpaceTree`,
+  a plant) has a liquid output at `(0,1)` (`ConduitDispenser.noBuildingOutputCellOffset`), and
+  the geothermal plant (`GeothermalControllerEntity`) takes liquid through
+  `EntityConduitConsumer`. Both draw their port from `OnSpawn`.
+- **Heat and germ markers.** The port overlay also has `HeatSource`, `HeatSink` and
+  `DiseaseOut` entries. They mark where a building emits, not somewhere to connect.
 
 ---
 
@@ -323,6 +419,7 @@ Extracting them: [OFFLINE_ASSET_EXTRACTION.md](OFFLINE_ASSET_EXTRACTION.md).
 | `ConduitType.Solid` on a `ConduitConsumer` | Dead code — never occurs. Solid conduit uses `SolidConduitConsumer` |
 | `LogicPorts` component → port data | Only valid on spawned objects; use `BuildingDef.LogicInputPorts` for export |
 | The prefab's `KPrefabID` tags → the placed building's tags | A subset. Components add more in `OnPrefabInit` / `OnSpawn`: a ladder only gets `Ladders` once placed (see "Building replacement") |
+| Finding `ISecondaryInput` / `ISecondaryOutput` members by method name | Misses explicit implementations and cannot tell input from output. Call the interfaces (see "Secondary conduit ports") |
 | `LogicGate` component → same as `LogicPorts`? | No — completely separate system. `LogicGate` extends `LogicGateBase` and stores `CellOffset[]` arrays, not `List<LogicPorts.Port>` |
 | `go.GetDef<LogicPorts.Def>()` | Compile error in this game version — `LogicPorts.Def` does not exist |
 | `BuildingDef.LogicInputPorts` populated for gates | It is NOT. Gates use `LogicGateBase.inputPortOffsets` instead |

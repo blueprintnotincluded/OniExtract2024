@@ -34,7 +34,7 @@ transport-only: they connect at two cells and **do** get ports (see the bridge n
 | `type` | string enum | Which network + direction the port belongs to (table below). |
 | `isSecondary` | bool | `true` for a building's *second* port of the same network type — e.g. a filter's filtered-element output. Each non-secondary port has a distinct role; use this to disambiguate two ports of the same `type`. |
 
-### `type` values (13)
+### `type` values (15)
 
 | Network | Input | Output |
 |---|---|---|
@@ -45,8 +45,12 @@ transport-only: they connect at two cells and **do** get ports (see the bridge n
 | Automation (logic) | `LogicInput` | `LogicOutput` |
 | Automation ribbon | `LogicRibbonInput` | `LogicRibbonOutput` |
 | Automation reset/update | `LogicReset` | — |
+| Radbolts | `HighEnergyParticleInput` | `HighEnergyParticleOutput` |
 
 Notes:
+- **Radbolt ports** are not a network: they mark the cell a radbolt enters at and the cell it
+  is fired from. An output may carry a fourth field, `direction` (an `EightDirection` name such
+  as `Left`), omitted on every other port; see EXPORT_SCHEMA.md.
 - **Logic gate control ports** (Multiplexer/Demultiplexer selector bits) are emitted as
   `LogicInput`.
 - **Secondary outputs** (`isSecondary: true`) appear on the Gas/Liquid/Solid Filters
@@ -224,6 +228,8 @@ the per-building UI images:
 | `logicInput.png` / `logicOutput.png` | `LogicInput` / `LogicOutput` |
 | `logicResetUpdate.png` | `LogicReset` |
 | `logic_ribbon_all_in.png` / `logic_ribbon_all_out.png` | `LogicRibbonInput` / `LogicRibbonOutput` |
+| `legend_high_energy_particles_input.png` | `HighEnergyParticleInput` |
+| `legend_high_energy_particles_<direction>.png` (eight, `up` … `upright`) | `HighEnergyParticleOutput`, by its `direction`; `up` when it has none |
 
 ---
 

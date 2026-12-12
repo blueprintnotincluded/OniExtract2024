@@ -223,7 +223,7 @@ public class ExportBuilding : BaseExport
         this.bBuildingDefList.Add(bBuild);
     }
 
-    // Exports the 8 generic port indicator icons (same for every building) to ui_image/ and
+    // Exports the generic port indicator icons (same for every building) to ui_image/ and
     // lists them in utilityIndicators. Sprite names match what Assets.GetSprite() returns
     // in-game; the website looks the PNGs up by these exact names, so they never change.
     public void ExportPortIcons()
@@ -250,6 +250,41 @@ public class ExportBuilding : BaseExport
             else
                 Debug.LogWarning("OniExtract: port icon sprite not found: " + name);
         }
+
+        // Radbolt port icons. These are not looked up by name: they are the sprites the
+        // game's port overlay itself holds, one input icon and one output arrow per
+        // EightDirection, in that enum's order (EightDirectionUtil.GetDirectionIndex). The
+        // file names are ours and fixed, so the output files always match the `direction`
+        // on a HighEnergyParticleOutput port whatever the sprites are called.
+        // A failure here must not cost the run building.json, which is written next.
+        try
+        {
+            BuildingCellVisualizerResources resources = BuildingCellVisualizerResources.Instance();
+            WriteRadboltIcon(dir, resources.highEnergyParticleInputIcon, RadboltIconPrefix + "input");
+            string[] directions = Enum.GetNames(typeof(EightDirection));
+            Sprite[] arrows = resources.highEnergyParticleOutputIcons;
+            for (int i = 0; i < directions.Length; i++)
+                WriteRadboltIcon(dir, arrows != null && i < arrows.Length ? arrows[i] : null,
+                    RadboltIconPrefix + directions[i].ToLowerInvariant());
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning("OniExtract: radbolt port icons not written: " + e);
+        }
+    }
+
+    private const string RadboltIconPrefix = "legend_high_energy_particles_";
+
+    private void WriteRadboltIcon(string dir, Sprite sprite, string name)
+    {
+        if (sprite == null)
+        {
+            Debug.LogWarning("OniExtract: port icon sprite not found: " + name);
+            return;
+        }
+        AnimTool.WriteUISpriteToFile(sprite, dir, name);
+        ExportUISprite.NoteCurrentIcon(name);
+        this.utilityIndicators.Add(name);
     }
 
     // Maps a building's overlay HashedString (BuildingDef.ViewMode) to the game-native
@@ -311,42 +346,26 @@ public class ExportBuilding : BaseExport
 
         // ── Conduit ports (gas / liquid) ──────────────────────────────────────
         //
-        // Primary consumer/dispenser use BuildingDef.UtilityInputOffset / UtilityOutputOffset.
-        // Secondary ones (useSecondaryInput/Output = true) call TryGetSecondaryOffset which
-        // scans components via reflection for GetSecondaryConduitOffset(ConduitType) —
-        // falls back to (0,0) if not found; isSecondary is still set correctly.
+        // A primary consumer/dispenser sits at BuildingDef.UtilityInputOffset /
+        // UtilityOutputOffset. One with useSecondaryInput/Output set gets its cell from an
+        // ISecondaryInput/ISecondaryOutput component instead; AddSecondaryConduitPorts below
+        // reads those, so they are skipped here.
         foreach (ConduitConsumer c in go.GetComponents<ConduitConsumer>())
-        {
-            CellOffset off = c.useSecondaryInput
-                ? TryGetSecondaryOffset(go, c.conduitType)
-                : def.UtilityInputOffset;
-            ports.Add(new OutUtilityPort(off, ConduitTypeToInput(c.conduitType), c.useSecondaryInput));
-        }
+            if (!c.useSecondaryInput)
+                ports.Add(new OutUtilityPort(def.UtilityInputOffset, ConduitTypeToInput(c.conduitType), false));
         foreach (ConduitDispenser d in go.GetComponents<ConduitDispenser>())
-        {
-            CellOffset off = d.useSecondaryOutput
-                ? TryGetSecondaryOffset(go, d.conduitType)
-                : def.UtilityOutputOffset;
-            ports.Add(new OutUtilityPort(off, ConduitTypeToOutput(d.conduitType), d.useSecondaryOutput));
-        }
+            if (!d.useSecondaryOutput)
+                ports.Add(new OutUtilityPort(def.UtilityOutputOffset, ConduitTypeToOutput(d.conduitType), false));
 
         // ── Conduit ports (solid / conveyor belt) ─────────────────────────────
         // Solid conduit uses SolidConduitConsumer/SolidConduitDispenser, which are
         // separate component types from ConduitConsumer/ConduitDispenser.
         foreach (SolidConduitConsumer c in go.GetComponents<SolidConduitConsumer>())
-        {
-            CellOffset off = c.useSecondaryInput
-                ? TryGetSecondaryOffset(go, ConduitType.Solid)
-                : def.UtilityInputOffset;
-            ports.Add(new OutUtilityPort(off, ConnectionType.SolidInput, c.useSecondaryInput));
-        }
+            if (!c.useSecondaryInput)
+                ports.Add(new OutUtilityPort(def.UtilityInputOffset, ConnectionType.SolidInput, false));
         foreach (SolidConduitDispenser d in go.GetComponents<SolidConduitDispenser>())
-        {
-            CellOffset off = d.useSecondaryOutput
-                ? TryGetSecondaryOffset(go, ConduitType.Solid)
-                : def.UtilityOutputOffset;
-            ports.Add(new OutUtilityPort(off, ConnectionType.SolidOutput, d.useSecondaryOutput));
-        }
+            if (!d.useSecondaryOutput)
+                ports.Add(new OutUtilityPort(def.UtilityOutputOffset, ConnectionType.SolidOutput, false));
 
         // ── Conduit primary ports: BuildingDef fallback ───────────────────────────────────
         // Buildings like GasFilter/LiquidFilter/SolidFilter manage conduit flow via ElementFilter
@@ -366,37 +385,18 @@ public class ExportBuilding : BaseExport
         if (def.OutputConduitType == ConduitType.Solid  && !ports.Any(p => p.type == ConnectionType.SolidOutput))
             ports.Add(new OutUtilityPort(def.UtilityOutputOffset, ConnectionType.SolidOutput, false));
 
-        // ── Secondary conduit outputs via ISecondaryOutput ──────────────────────────────
-        // ElementFilter (GasFilter / LiquidFilter / SolidFilter) implements ISecondaryOutput and
-        // registers a filtered-element port at portInfo.offset (distinct from UtilityOutputOffset).
-        // Detected via reflection to avoid a hard reference to the interface.
-        foreach (Component comp in go.GetComponents<Component>())
-        {
-            if (comp == null) continue;
-            var hasMeth = comp.GetType().GetMethod(
-                "HasSecondaryConduitType",
-                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance,
-                null, new[] { typeof(ConduitType) }, null);
-            var getMeth = comp.GetType().GetMethod(
-                "GetSecondaryConduitOffset",
-                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance,
-                null, new[] { typeof(ConduitType) }, null);
-            if (hasMeth == null || getMeth == null) continue;
-            foreach (ConduitType ct in new[] { ConduitType.Gas, ConduitType.Liquid, ConduitType.Solid })
+        // ── Secondary conduit ports (ISecondaryInput / ISecondaryOutput) ──────────────────
+        AddSecondaryConduitPorts(ports, go);
+
+        // ── Radbolt ports ──────────────────────────────────────────────────────
+        // The same BuildingDef flags and offsets BuildingCellVisualizer.DefinePorts draws from.
+        if (def.UseHighEnergyParticleInputPort)
+            ports.Add(new OutUtilityPort(def.HighEnergyParticleInputOffset, ConnectionType.HighEnergyParticleInput, false));
+        if (def.UseHighEnergyParticleOutputPort)
+            ports.Add(new OutUtilityPort(def.HighEnergyParticleOutputOffset, ConnectionType.HighEnergyParticleOutput, false)
             {
-                bool has = false;
-                try { has = (bool)hasMeth.Invoke(comp, new object[] { ct }); } catch { continue; }
-                if (!has) continue;
-                ConnectionType outType = ct == ConduitType.Gas    ? ConnectionType.GasOutput :
-                                         ct == ConduitType.Liquid ? ConnectionType.LiquidOutput :
-                                                                    ConnectionType.SolidOutput;
-                // Skip if the ConduitDispenser loop already added a secondary port of this type.
-                if (ports.Any(p => p.type == outType && p.isSecondary)) continue;
-                CellOffset off = new CellOffset(0, 0);
-                try { off = (CellOffset)getMeth.Invoke(comp, new object[] { ct }); } catch { continue; }
-                ports.Add(new OutUtilityPort(off, outType, true));
-            }
-        }
+                direction = RadboltOutputDirection(def, go)
+            });
 
         // ── Power ports ────────────────────────────────────────────────────────
         // RequiresPowerInput/RequiresPowerOutput are the game's authoritative BuildingDef flags
@@ -518,25 +518,89 @@ public class ExportBuilding : BaseExport
         return isInput ? ConnectionType.LogicInput : ConnectionType.LogicOutput;
     }
 
-    // Scans every component on the GameObject for a public GetSecondaryConduitOffset(ConduitType)
-    // method (avoids a hard reference to ISecondaryInput/ISecondaryOutput, which may not be
-    // public interfaces in all ONI builds).  Falls back to (0,0) — isSecondary is still set.
-    private static CellOffset TryGetSecondaryOffset(GameObject go, ConduitType conduitType)
+    // Adds the conduit ports a building declares through ISecondaryInput / ISecondaryOutput:
+    // every gas, liquid and solid port that is not at the BuildingDef's single
+    // UtilityInputOffset / UtilityOutputOffset. This is the list the game draws its own port
+    // icons from (BuildingCellVisualizer.DefinePorts), read the same way, off the prefab.
+    //
+    // The interfaces are called directly. Looking the two methods up by name misses the
+    // components that implement them explicitly (RocketConduitSender/Receiver, WarpConduitSender,
+    // RailGun, RailGunPayloadOpener, JetSuitLocker), and those add their ConduitConsumer /
+    // ConduitDispenser in OnSpawn, so nothing else on the prefab shows the port either. It also
+    // cannot tell an input from an output, since both interfaces declare the same two methods.
+    //
+    // isSecondary is true only where the building also has a primary port of the same type,
+    // which is when the game switches to its alternate port colour. Call after the primary
+    // conduit ports are in the list.
+    private static void AddSecondaryConduitPorts(List<OutUtilityPort> ports, GameObject go)
     {
-        foreach (Component comp in go.GetComponents<Component>())
+        var primaries = new HashSet<ConnectionType>(ports.Select(p => p.type));
+        ConduitType[] conduitTypes = { ConduitType.Gas, ConduitType.Liquid, ConduitType.Solid };
+
+        foreach (ISecondaryInput input in go.GetComponents<ISecondaryInput>())
+            foreach (ConduitType ct in conduitTypes)
+                AddSecondaryConduitPort(ports, primaries, go, SecondaryInputType(ct),
+                    () => input.HasSecondaryConduitType(ct), () => input.GetSecondaryConduitOffset(ct));
+        foreach (ISecondaryOutput output in go.GetComponents<ISecondaryOutput>())
+            foreach (ConduitType ct in conduitTypes)
+                AddSecondaryConduitPort(ports, primaries, go, SecondaryOutputType(ct),
+                    () => output.HasSecondaryConduitType(ct), () => output.GetSecondaryConduitOffset(ct));
+    }
+
+    private static void AddSecondaryConduitPort(List<OutUtilityPort> ports, HashSet<ConnectionType> primaries,
+        GameObject go, ConnectionType type, Func<bool> has, Func<CellOffset> offset)
+    {
+        CellOffset off;
+        try
         {
-            if (comp == null) continue;
-            var m = comp.GetType().GetMethod(
-                "GetSecondaryConduitOffset",
-                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance,
-                null,
-                new[] { typeof(ConduitType) },
-                null);
-            if (m == null) continue;
-            try { return (CellOffset)m.Invoke(comp, new object[] { conduitType }); }
-            catch { }
+            if (!has()) return;
+            off = offset();
         }
-        return new CellOffset(0, 0);
+        catch (Exception e)
+        {
+            // A component whose port info is unset on the prefab. Log it rather than drop
+            // the port without a trace.
+            Debug.LogWarning("OniExtract: " + go.name + " secondary " + type + " port not read: " + e.Message);
+            return;
+        }
+        if (ports.Any(p => p.type == type && p.offset.x == off.x && p.offset.y == off.y)) return;
+        ports.Add(new OutUtilityPort(off, type, primaries.Contains(type)));
+    }
+
+    // The direction a building's radbolt output points in as built, unrotated, or null when
+    // no component gives it one. The generators and the reflector keep it in a field the
+    // prefab holds. The joint plate (tagged HEPPassThrough) does not: its prefabSpawnFn sets
+    // the direction from the placed building's rotation, and the prefab's own value (Right)
+    // is not the unrotated one (Left), so it is worked out from the two port cells instead.
+    private static string RadboltOutputDirection(BuildingDef def, GameObject go)
+    {
+        if (def.UseHighEnergyParticleInputPort && go.GetComponent<KPrefabID>().HasTag(GameTags.HEPPassThrough))
+            return RadboltDirection.Through(
+                def.HighEnergyParticleInputOffset.x, def.HighEnergyParticleInputOffset.y,
+                def.HighEnergyParticleOutputOffset.x, def.HighEnergyParticleOutputOffset.y);
+
+        IHighEnergyParticleDirection source = go.GetComponent<IHighEnergyParticleDirection>();
+        if (source == null) return null;
+        try { return source.Direction.ToString(); }
+        catch (Exception e)
+        {
+            Debug.LogWarning("OniExtract: " + go.name + " radbolt direction not read: " + e.Message);
+            return null;
+        }
+    }
+
+    private static ConnectionType SecondaryInputType(ConduitType ct)
+    {
+        return ct == ConduitType.Gas ? ConnectionType.GasInput
+            : ct == ConduitType.Liquid ? ConnectionType.LiquidInput
+            : ConnectionType.SolidInput;
+    }
+
+    private static ConnectionType SecondaryOutputType(ConduitType ct)
+    {
+        return ct == ConduitType.Gas ? ConnectionType.GasOutput
+            : ct == ConduitType.Liquid ? ConnectionType.LiquidOutput
+            : ConnectionType.SolidOutput;
     }
 
     // Builds rocketModuleMenu. Mirrors SelectModuleSideScreen.SpawnButtons, which walks the

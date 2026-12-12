@@ -33,8 +33,9 @@ that used to be done by hand after every in-game run.
        - the layer and tag shapes of the replacement fields (docs/EXPORT_SCHEMA.md,
          "Replacement fields");
        - the spot checks listed in docs/WEBSITE_ROCKET_MODULES.md section 5,
-         docs/AREA_OF_EFFECT.md "Verification checklist" and docs/EXPORT_SCHEMA.md
-         "Replacement fields".
+         docs/AREA_OF_EFFECT.md "Verification checklist", docs/EXPORT_SCHEMA.md
+         "Replacement fields" and docs/GAME_INTERNALS.md "Secondary conduit ports" and
+         "Radbolt ports".
      A spot check naming a building this export does not contain (no Spaced Out, say) is
      reported as skipped, not failed.
 
@@ -420,7 +421,11 @@ public static class OniExportCheck
     static readonly HashSet<string> ConnectionTypes = new HashSet<string> {
         "PowerInput", "PowerOutput", "GasInput", "GasOutput", "LiquidInput", "LiquidOutput",
         "SolidInput", "SolidOutput", "LogicInput", "LogicOutput", "LogicRibbonInput",
-        "LogicRibbonOutput", "LogicReset" };
+        "LogicRibbonOutput", "LogicReset", "HighEnergyParticleInput", "HighEnergyParticleOutput" };
+
+    // The directions a HighEnergyParticleOutput port can carry (the game's EightDirection).
+    static readonly string[] RadboltDirections = {
+        "Up", "UpLeft", "Left", "DownLeft", "Down", "DownRight", "Right", "UpRight" };
 
     static readonly HashSet<string> ViewModes = new HashSet<string> {
         "Power", "GasConduit", "LiquidConduit", "SolidConveyor", "Logic", "Oxygen", "Decor",
@@ -507,6 +512,45 @@ public static class OniExportCheck
     }
 
     static bool Near(double a, double b) { return Math.Abs(a - b) < 1e-6; }
+
+    // Compares a building's gas, liquid and solid ports with the expected set, each written
+    // "GasInput(-1,0)" with a trailing * when isSecondary. Other port types are not looked at.
+    static string ConduitPortsAre(JObject b, params string[] expected)
+    {
+        var actual = new List<string>();
+        foreach (var u in (b["utilities"] as JArray ?? new JArray()).OfType<JObject>())
+        {
+            string type = (string)u["type"];
+            if (!type.StartsWith("Gas") && !type.StartsWith("Liquid") && !type.StartsWith("Solid")) continue;
+            actual.Add(type + "(" + (int)(double)u["offset"]["x"] + "," + (int)(double)u["offset"]["y"] + ")"
+                + (IsTrue(u["isSecondary"]) ? "*" : ""));
+        }
+        actual.Sort(StringComparer.Ordinal);
+        var want = expected.OrderBy(s => s, StringComparer.Ordinal).ToList();
+        return actual.SequenceEqual(want) ? null
+            : "conduit ports are [" + string.Join(" ", actual) + "], expected [" + string.Join(" ", want) + "]";
+    }
+
+    // Compares a building's radbolt ports with the expected set, each written
+    // "HighEnergyParticleOutput(0,1)". A trailing ">" expects some direction, ">Left" that one,
+    // and neither expects none.
+    static string RadboltPortsAre(JObject b, params string[] expected)
+    {
+        var actual = new List<string>();
+        foreach (var u in (b["utilities"] as JArray ?? new JArray()).OfType<JObject>())
+        {
+            string type = (string)u["type"];
+            if (!type.StartsWith("HighEnergyParticle")) continue;
+            string at = type + "(" + (int)(double)u["offset"]["x"] + "," + (int)(double)u["offset"]["y"] + ")";
+            string direction = Str(u["direction"]);
+            string any = at + ">";
+            actual.Add(direction == null ? at : expected.Contains(any) ? any : any + direction);
+        }
+        actual.Sort(StringComparer.Ordinal);
+        var want = expected.OrderBy(s => s, StringComparer.Ordinal).ToList();
+        return actual.SequenceEqual(want) ? null
+            : "radbolt ports are [" + string.Join(" ", actual) + "], expected [" + string.Join(" ", want) + "]";
+    }
 
     static bool ContainsString(JToken arr, string value)
     {
@@ -967,6 +1011,8 @@ public static class OniExportCheck
         string uiDir = Path.Combine(exportDir, "ui_image");
         var badUtilities = new List<string>();
         var badTypes = new List<string>();
+        var badDirections = new List<string>();
+        bool radboltPorts = false;
         var badViewMode = new List<string>();
         var nullKeys = new List<string>();
         var falseKeys = new List<string>();
@@ -999,6 +1045,11 @@ public static class OniExportCheck
                         badTypes.Add(kv.Key + ":" + (type ?? "<none>"));
                         break;
                     }
+                    if (type.StartsWith("HighEnergyParticle")) radboltPorts = true;
+                    // direction belongs to radbolt outputs only, and is omitted, not null.
+                    if (Has(port, "direction")
+                        && (type != "HighEnergyParticleOutput" || !RadboltDirections.Contains(Str(port["direction"]))))
+                        badDirections.Add(kv.Key + ":" + type + " " + Short(port["direction"]));
                 }
             }
 
@@ -1049,6 +1100,7 @@ public static class OniExportCheck
 
         r.Add("invariant", "every building has a utilities[] array", badUtilities.Count == 0, Sample(badUtilities));
         r.Add("invariant", "every utilities[] entry has an offset and a known ConnectionType name", badTypes.Count == 0, Sample(badTypes));
+        r.Add("invariant", "utilities[].direction is only on HighEnergyParticleOutput ports and names an EightDirection", badDirections.Count == 0, Sample(badDirections));
         r.Add("invariant", "viewMode is a game overlay name or null (never a hash, never absent)", badViewMode.Count == 0, Sample(badViewMode));
         r.Add("invariant", "optional keys are omitted, never null", nullKeys.Count == 0, Sample(nullKeys));
         r.Add("invariant", "optional flags are omitted, never false", falseKeys.Count == 0, Sample(falseKeys));
@@ -1069,6 +1121,21 @@ public static class OniExportCheck
             if (!indicatorNames.Contains(n) || !File.Exists(Path.Combine(uiDir, n + ".png"))) missingIndicators.Add(n);
         r.Add("invariant", "utilityIndicators names the 8 indicator sprites and each has ui_image/<name>.png",
             indicators != null && missingIndicators.Count == 0, indicators == null ? "missing" : Sample(missingIndicators));
+        // Radbolt ports are drawn with nine more: one input icon and an arrow per direction.
+        // Required once any building has such a port.
+        if (radboltPorts)
+        {
+            var missingRadbolt = new List<string>();
+            var radboltIcons = new List<string> { "input" };
+            radboltIcons.AddRange(RadboltDirections.Select(d => d.ToLowerInvariant()));
+            foreach (string suffix in radboltIcons)
+            {
+                string n = "legend_high_energy_particles_" + suffix;
+                if (!indicatorNames.Contains(n) || !File.Exists(Path.Combine(uiDir, n + ".png"))) missingRadbolt.Add(n);
+            }
+            r.Add("invariant", "utilityIndicators names the 9 radbolt port sprites and each has ui_image/<name>.png",
+                missingRadbolt.Count == 0, Sample(missingRadbolt));
+        }
 
         // Path 1 writes the sprite each build-menu tab shows, named by its categoryIcon, into
         // category_icons/, clearing the folder first: one PNG per category, and nothing else.
@@ -1276,6 +1343,50 @@ public static class OniExportCheck
         r.On(R, "Wire", "no settings keys", b => AnyOf(b, SettingsKeys));
         r.On(R, "Tile", "no settings keys", b => AnyOf(b, SettingsKeys));
         r.On(R, "GasLogicValve", "no valve", b => Has(b, "valve") ? "has valve " + Short(b["valve"]) : null);
+
+        // ---- docs/GAME_INTERNALS.md "Secondary conduit ports" ----
+        // Ports declared through ISecondaryInput / ISecondaryOutput. The first six buildings
+        // exported no conduit ports at all until the interfaces were read directly.
+        const string C = "conduit ports";
+        r.On(C, "HabitatModuleSmall", "gas and liquid in on the left, out on the right", b =>
+            ConduitPortsAre(b, "GasInput(-1,0)", "GasOutput(1,0)", "LiquidInput(-1,1)", "LiquidOutput(1,1)"));
+        r.On(C, "HabitatModuleMedium", "gas and liquid in on the left, out on the right", b =>
+            ConduitPortsAre(b, "GasInput(-2,0)", "GasOutput(2,0)", "LiquidInput(-2,3)", "LiquidOutput(2,3)"));
+        r.On(C, "RocketInteriorGasInputPort", "one gas input", b => ConduitPortsAre(b, "GasInput(0,0)"));
+        r.On(C, "RocketInteriorGasOutputPort", "one gas output", b => ConduitPortsAre(b, "GasOutput(0,0)"));
+        r.On(C, "RocketInteriorLiquidInputPort", "one liquid input", b => ConduitPortsAre(b, "LiquidInput(0,0)"));
+        r.On(C, "RocketInteriorLiquidOutputPort", "one liquid output", b => ConduitPortsAre(b, "LiquidOutput(0,0)"));
+        r.On(C, "WarpConduitSender", "gas, liquid and solid inputs", b =>
+            ConduitPortsAre(b, "GasInput(0,1)", "LiquidInput(1,1)", "SolidInput(2,1)"));
+        r.On(C, "WarpConduitReceiver", "gas, liquid and solid outputs, none secondary", b =>
+            ConduitPortsAre(b, "GasOutput(-1,1)", "LiquidOutput(0,1)", "SolidOutput(1,1)"));
+        r.On(C, "RailGun", "solid, liquid and gas inputs", b =>
+            ConduitPortsAre(b, "SolidInput(-1,0)", "LiquidInput(0,0)", "GasInput(1,0)"));
+        r.On(C, "RailGunPayloadOpener", "solid, liquid and gas outputs", b =>
+            ConduitPortsAre(b, "SolidOutput(-1,0)", "LiquidOutput(0,0)", "GasOutput(1,0)"));
+        r.On(C, "JetSuitLocker", "oxygen input plus the fuel input above it", b =>
+            ConduitPortsAre(b, "GasInput(0,0)", "LiquidInput(0,1)"));
+        r.On(C, "GasConduitPreferentialFlow", "its second port is an input", b =>
+            ConduitPortsAre(b, "GasInput(0,0)", "GasInput(0,1)*", "GasOutput(1,0)"));
+        r.On(C, "LiquidConduitOverflow", "its second port is an output", b =>
+            ConduitPortsAre(b, "LiquidInput(0,0)", "LiquidOutput(1,0)", "LiquidOutput(1,1)*"));
+        r.On(C, "GasFilter", "filtered output is secondary", b =>
+            ConduitPortsAre(b, "GasInput(-1,0)", "GasOutput(1,0)", "GasOutput(0,0)*"));
+
+        // ---- docs/GAME_INTERNALS.md "Radbolt ports" ----
+        const string H = "radbolt ports";
+        r.On(H, "HighEnergyParticleSpawner", "output at (0,1) with a direction, no input", b =>
+            RadboltPortsAre(b, "HighEnergyParticleOutput(0,1)>"));
+        r.On(H, "HighEnergyParticleRedirector", "input at (0,0), output at (0,1) with a direction", b =>
+            RadboltPortsAre(b, "HighEnergyParticleInput(0,0)", "HighEnergyParticleOutput(0,1)>"));
+        r.On(H, "HEPBridgeTile", "input at (1,0), output at (0,0) pointing Left", b =>
+            RadboltPortsAre(b, "HighEnergyParticleInput(1,0)", "HighEnergyParticleOutput(0,0)>Left"));
+        r.On(H, "HEPBattery", "input at (0,1), output at (0,2) with no direction", b =>
+            RadboltPortsAre(b, "HighEnergyParticleInput(0,1)", "HighEnergyParticleOutput(0,2)"));
+        r.On(H, "NuclearResearchCenter", "input at (-2,1)", b => RadboltPortsAre(b, "HighEnergyParticleInput(-2,1)"));
+        r.On(H, "HEPEngine", "input at (0,3)", b => RadboltPortsAre(b, "HighEnergyParticleInput(0,3)"));
+        r.On(H, "RailGun", "input at (-2,1)", b => RadboltPortsAre(b, "HighEnergyParticleInput(-2,1)"));
+        r.On(H, "ResearchCenter", "no radbolt ports", b => RadboltPortsAre(b));
 
         // ---- docs/EXPORT_SCHEMA.md "Replacement fields" ----
         const string P = "replacement";

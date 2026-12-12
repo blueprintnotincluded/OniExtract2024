@@ -52,9 +52,9 @@ with the game installed has to confirm it.
 - **`OniExtract2024.Core/`** — netstandard2.0, **no Unity or ONI reference**. The only code CI
   can verify: export paths and pruning, `UiImageRect`, the building-render canvas
   (`RenderCanvas`), the pose rules (`ActivePose` for buildings, `PlantPose` for plants), the
-  footprint box (`CellBox`), the render spot (`SpawnSite`), connection-sprite geometry and the
-  two sidecars' shapes. Pure logic belongs here.
-- **`OniExtract2024.Core.Tests/`** — xunit, runs anywhere. 93 tests.
+  footprint box (`CellBox`), the render spot (`SpawnSite`), connection-sprite geometry, the
+  two sidecars' shapes and a pass-through radbolt port's direction (`RadboltDirection`). Pure logic belongs here.
+- **`OniExtract2024.Core.Tests/`** — xunit, runs anywhere. 103 tests.
 - **`OniExtract2024.Tests/`** — xunit, net48, references the game DLLs. Runs only on a machine
   with ONI installed. 52 tests.
 - **`tools/`** — Helpers that run outside the game. `Test-Export.ps1` validates an
@@ -106,7 +106,7 @@ projects that link against the game. If the game lives elsewhere, set them in a 
 ### Tests
 
 ```bash
-dotnet test OniExtract2024.Core.Tests/OniExtract2024.Core.Tests.csproj   # anywhere; 93 tests
+dotnet test OniExtract2024.Core.Tests/OniExtract2024.Core.Tests.csproj   # anywhere; 103 tests
 dotnet test OniExtract2024.Tests/OniExtract2024.Tests.csproj             # needs ONI installed; 52 tests
 ```
 
