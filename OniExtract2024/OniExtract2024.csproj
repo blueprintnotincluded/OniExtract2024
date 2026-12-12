@@ -97,6 +97,7 @@
     <Compile Include="ExportGeyser.cs" />
     <Compile Include="ExportItem.cs" />
     <Compile Include="ExportRecipe.cs" />
+    <Compile Include="ExportFacades.cs" />
     <Compile Include="ExportElement.cs" />
     <Compile Include="ExportDb.cs" />
     <Compile Include="ExportBuilding.cs" />

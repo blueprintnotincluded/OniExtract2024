@@ -53,8 +53,9 @@ with the game installed has to confirm it.
   can verify: export paths and pruning, `UiImageRect`, the building-render canvas
   (`RenderCanvas`), the pose rules (`ActivePose` for buildings, `PlantPose` for plants), the
   footprint box (`CellBox`), the render spot (`SpawnSite`), connection-sprite geometry, the
-  two sidecars' shapes and a pass-through radbolt port's direction (`RadboltDirection`). Pure logic belongs here.
-- **`OniExtract2024.Core.Tests/`** — xunit, runs anywhere. 103 tests.
+  two sidecars' shapes, a pass-through radbolt port's direction (`RadboltDirection`), and an
+  artwork's quality (`ArtworkQuality`). Pure logic belongs here.
+- **`OniExtract2024.Core.Tests/`** — xunit, runs anywhere. 108 tests.
 - **`OniExtract2024.Tests/`** — xunit, net48, references the game DLLs. Runs only on a machine
   with ONI installed. 52 tests.
 - **`tools/`** — Helpers that run outside the game. `Test-Export.ps1` validates an
@@ -74,7 +75,7 @@ a crash in the export is not a crash in the loading screen.
 
 | # | Path | Trigger | Writes |
 |---|---|---|---|
-| 1 | Game data | Manual: load any colony, **Esc** → *Export Game Data* | 13 JSON files in `export/database/`, one PNG per building/item in `export/ui_image/`, one per build-menu tab in `export/category_icons/` |
+| 1 | Game data | Manual: load any colony, **Esc** → *Export Game Data* | 15 JSON files in `export/database/` (skins and artworks included), one PNG per building/item in `export/ui_image/`, skin and artwork icons in `export/ui_image_facade/`, one per build-menu tab in `export/category_icons/` |
 | 2 | Building images | Manual: load any colony, **Esc** → *Export Building Images* | Re-renders buildings, terrain features (geysers, vents, volcanoes) and plants at 200 px/cell, **overwriting** path 1's low-res icons; writes `uiImageRect` and `export/building_image_report.json` |
 | 3 | Connection sprites | Manual: load any colony, **Esc** → *Export Connection Sprites* | `export/connection_sprites/{prefabId}/{0..15}.png` and `export/connection_sprite_cells.json` |
 
@@ -106,7 +107,7 @@ projects that link against the game. If the game lives elsewhere, set them in a 
 ### Tests
 
 ```bash
-dotnet test OniExtract2024.Core.Tests/OniExtract2024.Core.Tests.csproj   # anywhere; 103 tests
+dotnet test OniExtract2024.Core.Tests/OniExtract2024.Core.Tests.csproj   # anywhere; 108 tests
 dotnet test OniExtract2024.Tests/OniExtract2024.Tests.csproj             # needs ONI installed; 52 tests
 ```
 

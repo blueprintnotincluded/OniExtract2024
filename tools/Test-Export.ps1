@@ -1456,7 +1456,56 @@ public static class OniExportCheck
         r.On(A, "ManualGenerator", "no areasOfEffect key", b => Has(b, "areasOfEffect") ? "has areasOfEffect" : null);
         r.On(A, "WaterTrap", "no operationRange", b => Area(b, "operationRange") != null ? "has an operationRange" : null);
 
+        CheckFacades(r, exportDir);
+
         return r.Out;
+    }
+
+    // building_facades.json and artable_stages.json: every entry names a building in this export
+    // and an icon on disk.
+    static void CheckFacades(Run r, string exportDir)
+    {
+        const string G = "facades";
+        foreach (var file in new[] { new[] { "building_facades.json", "facades" }, new[] { "artable_stages.json", "stages" } })
+        {
+            string path = Path.Combine(exportDir, "database", file[0]);
+            if (!File.Exists(path))
+            {
+                r.Add("invariant", file[0] + " is present", false, "absent: written by Export Game Data since 2026-12");
+                continue;
+            }
+            var list = ((Load(path) as JObject ?? new JObject())[file[1]] as JArray ?? new JArray()).OfType<JObject>().ToList();
+            var ids = list.Select(e => Str(e["id"])).ToList();
+            var badPrefab = list.Where(e => !r.ByName.ContainsKey(Str(e["prefabId"]) ?? "")).Select(e => Str(e["id"]) + " -> " + Short(e["prefabId"])).ToList();
+            var noIcon = list.Where(e => Str(e["sprite"]) == null || !File.Exists(Path.Combine(exportDir, Str(e["sprite"])))).Select(e => Str(e["id"])).ToList();
+            r.Add("invariant", file[0] + " ids are present, distinct and sorted", list.Count > 0 && ids.All(i => i != null)
+                && ids.SequenceEqual(ids.Distinct().OrderBy(i => i, StringComparer.Ordinal)), list.Count + " entries");
+            r.Add("invariant", "every " + file[0] + " entry is for a building in building.json", badPrefab.Count == 0, Sample(badPrefab));
+            r.Add(G, "every " + file[0] + " entry has its icon in ui_image_facade/", noIcon.Count == 0, Sample(noIcon));
+            int onMods = list.Count(e => { JObject b; return r.ByName.TryGetValue(Str(e["prefabId"]) ?? "", out b) && Str(b["mod"]) != null; });
+            r.Out.Add(new OniCheck { Group = "info", Name = file[0] + " entries", Status = "PASS",
+                Detail = list.Count + " (" + onMods + " on mod buildings)" });
+            if (file[1] == "facades")
+            {
+                FacadeIs(r, list, "Bed_canopy", e => Str(e["prefabId"]) == "Bed" && Str(e["animFile"]) != null ? null : "entry is " + Short(e));
+            }
+            else
+            {
+                FacadeIs(r, list, "Canvas_Bad", e => Str(e["prefabId"]) == "Canvas" && Str(e["quality"]) == "Bad" && (int)e["decor"] == 5
+                    && Str(e["anim"]) == "art_a" ? null : "entry is " + Short(e));
+                FacadeIs(r, list, "CanvasTall_Good10", e => Str(e["prefabId"]) == "CanvasTall" && Str(e["quality"]) == "Great" ? null : "entry is " + Short(e));
+            }
+        }
+    }
+
+    static void FacadeIs(Run r, List<JObject> list, string id, Func<JObject, string> test)
+    {
+        var e = list.FirstOrDefault(x => Str(x["id"]) == id);
+        if (e == null) { r.Add("facades", id, false, "no such entry"); return; }
+        string problem;
+        try { problem = test(e); }
+        catch (Exception ex) { problem = "entry is malformed: " + ex.Message; }
+        r.Add("facades", id, problem == null, problem);
     }
 }
 '@
